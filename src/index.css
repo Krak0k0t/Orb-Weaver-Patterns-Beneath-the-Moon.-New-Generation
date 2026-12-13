@@ -1,0 +1,317 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Cormorant Garamond', 'Palatino Linotype', Georgia, serif;
+    --font-hand: 'Caveat', 'Cormorant Garamond', cursive, serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --night-bg: #0a0918;
+    --moth-surface: rgba(18, 16, 36, 0.64);
+    --moth-surface-deep: rgba(14, 12, 29, 0.84);
+    --moon-silver: #dce6f5;
+    --shroom-blue: #89ceff;
+    --moss-green: #6cc997;
+    --amber-honey: #e8b85b;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--night-bg);
+    color: var(--moon-silver);
+    font-family: var(--font-sans);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-hand {
+  font-family: var(--font-hand);
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-text-stroke {
+  paint-order: stroke fill;
+  -webkit-text-stroke: 2px rgba(10, 9, 24, 0.86);
+  text-shadow:
+    0 2px 12px rgba(8, 7, 20, 0.88),
+    0 0 18px rgba(137, 206, 255, 0.16);
+}
+
+/* Translucent nocturnal moth-wing / torn-leaf glass aesthetic without backdrop-filter */
+.moth-wing-panel {
+  background: linear-gradient(
+    145deg,
+    rgba(22, 19, 44, 0.66) 0%,
+    rgba(13, 12, 28, 0.58) 65%,
+    rgba(18, 25, 38, 0.64) 100%
+  );
+  border: 1px solid rgba(137, 206, 255, 0.24);
+  border-radius: 18px 6px 20px 8px;
+  box-shadow:
+    0 12px 30px rgba(7, 6, 18, 0.62),
+    inset 0 1px 0 rgba(220, 230, 245, 0.12);
+}
+
+/* Softly torn, dissolving top-left Silk/Composure gradient surface that melts downward into the forest */
+.silk-hud-dissolve {
+  background: linear-gradient(
+    180deg,
+    rgba(16, 15, 36, 0.78) 0%,
+    rgba(13, 13, 30, 0.62) 62%,
+    rgba(11, 12, 26, 0.22) 86%,
+    rgba(10, 9, 24, 0) 100%
+  );
+  border-top: 1px solid rgba(137, 206, 255, 0.3);
+  border-left: 1px solid rgba(137, 206, 255, 0.2);
+  border-right: 1px solid rgba(108, 201, 151, 0.16);
+  border-bottom: none;
+  border-radius: 26px 9px 32px 14px;
+  clip-path: polygon(
+    0% 10%,
+    5% 1%,
+    19% 0%,
+    42% 3%,
+    73% 0%,
+    95% 4%,
+    100% 18%,
+    98% 58%,
+    92% 84%,
+    84% 96%,
+    62% 100%,
+    28% 95%,
+    6% 100%,
+    0% 82%
+  );
+}
+
+.leaf-cocoon-btn {
+  border-radius: 22px 7px 22px 7px;
+  transition:
+    transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 220ms ease,
+    border-color 200ms ease,
+    background-color 200ms ease,
+    color 180ms ease;
+}
+
+.leaf-cocoon-btn:hover {
+  transform: translateY(-1px) scale(1.02);
+  box-shadow:
+    0 0 22px rgba(137, 206, 255, 0.34),
+    0 8px 20px rgba(7, 6, 18, 0.68);
+}
+
+.leaf-cocoon-btn:active {
+  transform: scale(0.95, 1.04);
+}
+
+.btn-jelly {
+  transition:
+    transform 210ms cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 180ms ease,
+    background-color 180ms ease,
+    box-shadow 200ms ease,
+    color 180ms ease;
+}
+
+.btn-jelly:active {
+  transform: scale(0.94, 1.05);
+}
+
+@keyframes uiBreathe {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 0.96;
+  }
+  50% {
+    transform: scale(1.012);
+    opacity: 1;
+  }
+}
+
+.ui-breathe {
+  animation: uiBreathe 4.8s ease-in-out infinite;
+}
+
+@keyframes dewReveal {
+  from {
+    opacity: 0.94;
+    transform: translateY(4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.dew-reveal {
+  animation: dewReveal 110ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes silkTremor {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  25% {
+    transform: translate(-1px, 0.5px) rotate(-1deg);
+  }
+  50% {
+    transform: translate(1px, -0.5px) rotate(1deg);
+  }
+  75% {
+    transform: translate(-0.5px, -0.5px) rotate(-0.5deg);
+  }
+}
+
+.silk-tremor {
+  animation: silkTremor 160ms linear infinite;
+}
+
+@keyframes shatterBurst {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--sx, 14px), var(--sy, -18px)) scale(0.15);
+  }
+}
+
+.shatter-particle {
+  animation: shatterBurst 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes silkSparkBurst {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--sp-x, 16px), var(--sp-y, -18px)) scale(0.2);
+  }
+}
+
+.silk-spark-particle {
+  animation: silkSparkBurst 480ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes silkIconPop {
+  0% {
+    transform: scale(1);
+  }
+  38% {
+    transform: scale(1.28);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.silk-icon-pop {
+  animation: silkIconPop 340ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes webSyncPulse {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 4px rgba(137, 206, 255, 0.45));
+  }
+  50% {
+    transform: scale(1.14);
+    filter: drop-shadow(0 0 11px rgba(108, 201, 151, 0.85));
+  }
+}
+
+.web-sync-pulse {
+  animation: webSyncPulse 1.35s ease-in-out infinite;
+}
+
+.custom-cursor-active {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 36 36' fill='none'%3E%3Ccircle cx='8' cy='8' r='6.5' fill='rgba(137,206,255,0.24)'/%3E%3Cpath d='M4 4 C10 7, 16 14, 24 26 M4 4 C8 12, 13 18, 19 29' stroke='%23dce6f5' stroke-width='1.5' stroke-linecap='round'/%3E%3Cpath d='M8 7 C10.5 11, 10.5 14, 8 15.5 C5.5 14, 5.5 11, 8 7 Z' fill='%2389ceff' fill-opacity='0.92'/%3E%3Ccircle cx='4' cy='4' r='2.3' fill='%23eef4ff'/%3E%3C/svg%3E") 4 4, auto;
+}
+
+.custom-cursor-active button,
+.custom-cursor-active a,
+.custom-cursor-active label {
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 36 36' fill='none'%3E%3Ccircle cx='8' cy='8' r='7.2' fill='rgba(108,201,151,0.32)'/%3E%3Cpath d='M4 4 C10 7, 16 14, 24 26 M4 4 C8 12, 13 18, 19 29' stroke='%23eef4ff' stroke-width='1.6' stroke-linecap='round'/%3E%3Cpath d='M8 7 C10.5 11, 10.5 14, 8 15.5 C5.5 14, 5.5 11, 8 7 Z' fill='%236cc997' fill-opacity='0.96'/%3E%3Ccircle cx='4' cy='4' r='2.5' fill='%23ffffff'/%3E%3C/svg%3E") 4 4, pointer;
+}
+
+.reduced-effects *,
+.reduced-effects *::before,
+.reduced-effects *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.01ms !important;
+}
+
+@keyframes silkDamageShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-4px);
+  }
+  40% {
+    transform: translateX(4px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+}
+
+.silk-damage-shake {
+  animation: silkDamageShake 320ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+/* High Contrast Accessibility Mode toggled on document.body */
+body.high-contrast .moth-wing-panel,
+body.high-contrast .silk-hud-dissolve,
+body.high-contrast .hc-panel {
+  background: #000000 !important;
+  background-color: #000000 !important;
+  border: 2px solid #ffffff !important;
+  color: #ffffff !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.95) !important;
+}
+
+body.high-contrast .silk-hud-dissolve {
+  clip-path: none !important;
+  border-radius: 12px !important;
+}
+
+body.high-contrast .hud-text-stroke {
+  -webkit-text-stroke: 0px transparent;
+  text-shadow: 0 1px 2px #000000;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
