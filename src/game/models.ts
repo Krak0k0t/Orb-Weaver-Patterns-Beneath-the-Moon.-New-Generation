@@ -123,6 +123,10 @@ export interface RealmVistasHandle {
   thicketGroup: THREE.Group;
   fortressGroup: THREE.Group;
   skyGroup: THREE.Group;
+  greenhouseGroup: THREE.Group;
+  underhiveGroup: THREE.Group;
+  memoryGroup: THREE.Group;
+  winterGroup: THREE.Group;
   windmillBlades: THREE.Group;
   mowerRig: MowerBossRig;
   bootShadowDiscs: THREE.Mesh[];
@@ -139,6 +143,18 @@ export interface RealmVistasHandle {
   zereshkiMeshes: THREE.Mesh[];
   shadowCoreMesh: THREE.Mesh;
   moonStarsBurst: THREE.Points;
+  ghPrismMeshes: THREE.Mesh[];
+  ghVerzilLantern: THREE.Mesh;
+  uhVentMeshes: THREE.Mesh[];
+  uhAraneaRig: PavutinRig;
+  uhQueenRoot: THREE.Group;
+  memUspokhRig: PavutinRig;
+  memTrialOrbs: THREE.Mesh[];
+  memMirrorDisc: THREE.Mesh;
+  winBrazierGlowMats: THREE.MeshStandardMaterial[];
+  winCrownStarMeshes: THREE.Mesh[];
+  winCometGroup: THREE.Group;
+  winUpdraftHelices: THREE.Mesh[];
 }
 
 export interface FlyRig {
@@ -154,6 +170,7 @@ export interface FlyRig {
   silkWrapMesh: THREE.Mesh;
   tearOrb?: THREE.Mesh;
   shadowDisc: THREE.Mesh;
+  dispose?: () => void;
 }
 
 export interface FlyResourcePool {
@@ -172,7 +189,31 @@ export interface FlyResourcePool {
   unitSphereGeo: THREE.BufferGeometry;
   unitSphericalTorusGeo: THREE.BufferGeometry;
   unitCylinderGeo: THREE.BufferGeometry;
+  thoraxGeo: THREE.BufferGeometry;
+  scutellumGeo: THREE.BufferGeometry;
+  pronotumCollarGeo: THREE.BufferGeometry;
+  abdSegGeo: THREE.BufferGeometry;
+  abdBandGeo: THREE.BufferGeometry;
+  waistPedicelGeo: THREE.BufferGeometry;
+  headGeo: THREE.BufferGeometry;
+  eyeGeo: THREE.BufferGeometry;
+  antennaGeoL: THREE.BufferGeometry;
+  antennaGeoR: THREE.BufferGeometry;
+  aristaGeoL: THREE.BufferGeometry;
+  aristaGeoR: THREE.BufferGeometry;
+  proboscisGeo: THREE.BufferGeometry;
+  labellumGeo: THREE.BufferGeometry;
+  haltereGeo: THREE.BufferGeometry;
+  legGeoL: THREE.BufferGeometry;
+  legGeoR: THREE.BufferGeometry;
+  wingVeinGeoL: THREE.BufferGeometry;
+  wingVeinGeoR: THREE.BufferGeometry;
+  wingVeinMat: THREE.MeshStandardMaterial;
+  tearOrbGeo: THREE.BufferGeometry;
+  silkWrapGeo: THREE.BufferGeometry;
+  bristleGeo: THREE.BufferGeometry;
   wingGeo: THREE.BufferGeometry;
+  wingGeoR: THREE.BufferGeometry;
   blurGeo: THREE.BufferGeometry;
   shadowDiscGeo: THREE.BufferGeometry;
   dispose: () => void;
@@ -990,6 +1031,99 @@ function createCamberedWingGeo(
   return geo;
 }
 
+function swiftWingSpanX(side: -1 | 1, u: number): number {
+  return side * (0.04 + u * 1.12);
+}
+
+function swiftWingLeadZ(u: number): number {
+  return 0.08 + Math.sin(u * Math.PI * 0.72) * 0.14 - Math.pow(u, 1.85) * 0.62;
+}
+
+function swiftWingChord(u: number): number {
+  return (0.34 * (1 - Math.pow(u, 1.35) * 0.86) + 0.035) * (1 - 0.14 * Math.sin(u * Math.PI));
+}
+
+function swiftWingDihedralY(u: number): number {
+  return Math.sin(u * Math.PI * 0.85) * 0.055 + Math.pow(u, 2.2) * 0.075;
+}
+
+/**
+ * Builds a cambered crescent scythe wing airfoil directly in Swift local space (side: -1 = left, +1 = right).
+ */
+function createSwiftWingMembraneGeo(side: -1 | 1, segU = 14, segV = 5): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  const cols = segU + 1;
+  const rows = segV + 1;
+  const vertCount = cols * rows;
+  const positions = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const indices: number[] = [];
+
+  for (let iu = 0; iu <= segU; iu++) {
+    const u = iu / segU;
+    const spanX = swiftWingSpanX(side, u);
+    const leadZ = swiftWingLeadZ(u);
+    const chord = swiftWingChord(u);
+    const dihedralY = swiftWingDihedralY(u);
+
+    for (let iv = 0; iv <= segV; iv++) {
+      const v = iv / segV; // 0 = leading edge, 1 = trailing edge
+      const idx = iu * rows + iv;
+      const z = leadZ - v * chord;
+      const camber = Math.sin(v * Math.PI) * 0.028 * (1 - u * 0.55) - v * 0.012 * (1 - u);
+      const y = dihedralY + camber;
+      positions[idx * 3] = spanX;
+      positions[idx * 3 + 1] = y;
+      positions[idx * 3 + 2] = z;
+      uvs[idx * 2] = u;
+      uvs[idx * 2 + 1] = v;
+    }
+  }
+
+  for (let iu = 0; iu < segU; iu++) {
+    for (let iv = 0; iv < segV; iv++) {
+      const a = iu * rows + iv;
+      const b = (iu + 1) * rows + iv;
+      const c = (iu + 1) * rows + (iv + 1);
+      const d = iu * rows + (iv + 1);
+      if (side === 1) {
+        indices.push(a, b, d, b, c, d);
+      } else {
+        indices.push(a, d, b, b, d, c);
+      }
+    }
+  }
+
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Mirrors a cambered left-wing BufferGeometry across local Y (chord) and V texture coordinate
+ * while reversing triangle winding so outward normals and upward camber stay positive on the right wing.
+ */
+function createMirroredRightWingGeo(leftWingGeo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const geo = leftWingGeo.clone();
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    pos.setY(i, -pos.getY(i));
+  }
+  const index = geo.getIndex();
+  if (index) {
+    for (let k = 0; k < index.count; k += 3) {
+      const b = index.getX(k + 1);
+      const c = index.getX(k + 2);
+      index.setX(k + 1, c);
+      index.setX(k + 2, b);
+    }
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 interface PavutinStaticGeoCache {
   prosomaGeo: THREE.BufferGeometry;
   staticDarkBodyGeo: THREE.BufferGeometry;
@@ -1068,11 +1202,17 @@ interface PavutinStaticGeoCache {
   trichoWhiskerGeoL: THREE.BufferGeometry;
   trichoWhiskerGeoR: THREE.BufferGeometry;
   shadowDiscGeo: THREE.BufferGeometry;
-  araneaScarfRingGeo: THREE.BufferGeometry;
-  araneaCrownCrestGeo: THREE.BufferGeometry;
+  araneaDiademGeo: THREE.BufferGeometry;
+  araneaDiademCrestGeo: THREE.BufferGeometry;
+  araneaSashGeo: THREE.BufferGeometry;
+  araneaSpinneretHaloGeo: THREE.BufferGeometry;
+  araneaSilkPearlGeo: THREE.BufferGeometry;
   elderCordLoopGeo: THREE.BufferGeometry;
-  elderTalismanGeo: THREE.BufferGeometry;
+  elderTalismanFrameGeo: THREE.BufferGeometry;
+  elderTalismanCoreGeo: THREE.BufferGeometry;
   elderBeardGeo: THREE.BufferGeometry;
+  elderCrownGeo: THREE.BufferGeometry;
+  elderLichenTuftGeo: THREE.BufferGeometry;
   mantleCollarCordGeo: THREE.BufferGeometry;
   mantleClaspDewGeo: THREE.BufferGeometry;
   spinneretGlandRingGeo: THREE.BufferGeometry;
@@ -1135,19 +1275,42 @@ function getSharedPavutinStaticGeos(): PavutinStaticGeoCache {
   coxalSocketGeo.dispose();
   foveaSeamGeo.dispose();
 
-  const beardToothGeo = new THREE.ConeGeometry(0.0075, 0.058, 5);
-  const beardParts: BakePart[] = [];
+  // Elder Uspokh flowing multi-strand braided lichen beard (CatmullRomCurve3 + tapered TubeGeometry)
+  const elderBeardParts: BakePart[] = [];
   for (const side of [-1, 1] as const) {
-    for (let b = 0; b < 4; b++) {
-      beardParts.push({
-        geo: beardToothGeo,
-        pos: [side * (0.042 + b * 0.014), -0.025 - b * 0.006, 0.324 - b * 0.008],
-        rot: [Math.PI * 0.78 + b * 0.08, side * 0.18, side * (0.28 + b * 0.12)],
-      });
-    }
+    // Sweeping outer whisker tendrils curving gracefully alongside chelicerae & pedipalps
+    const outerTendril = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.036, -0.008, 0.312),
+      new THREE.Vector3(side * 0.068, -0.036, 0.332),
+      new THREE.Vector3(side * 0.095, -0.072, 0.318),
+      new THREE.Vector3(side * 0.082, -0.104, 0.285),
+    ]);
+    elderBeardParts.push({
+      geo: createTaperedCurveTubeGeo(outerTendril, 10, 0.0082, 0.0018, 6),
+    });
+    // Mid-braid frosted beard tresses descending beneath labium
+    const midBraid = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.022, -0.022, 0.305),
+      new THREE.Vector3(side * 0.044, -0.056, 0.318),
+      new THREE.Vector3(side * 0.054, -0.094, 0.304),
+      new THREE.Vector3(side * 0.036, -0.124, 0.278),
+    ]);
+    elderBeardParts.push({
+      geo: createTaperedCurveTubeGeo(midBraid, 10, 0.0072, 0.0016, 6),
+    });
+    // Fine inner chin wisps braiding near sternum
+    const chinWisp = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(side * 0.011, -0.034, 0.292),
+      new THREE.Vector3(side * 0.018, -0.068, 0.296),
+      new THREE.Vector3(side * 0.014, -0.108, 0.276),
+      new THREE.Vector3(side * 0.005, -0.132, 0.252),
+    ]);
+    elderBeardParts.push({
+      geo: createTaperedCurveTubeGeo(chinWisp, 9, 0.0055, 0.0014, 5),
+    });
   }
-  const elderBeardGeo = bakeAndMergeParts(beardParts);
-  beardToothGeo.dispose();
+  const elderBeardGeo = bakeAndMergeParts(elderBeardParts);
+  for (let i = 0; i < elderBeardParts.length; i++) elderBeardParts[i].geo.dispose();
 
   const dewBeadGeo = new THREE.SphereGeometry(0.011, 7, 6);
   const dewBeadParts: BakePart[] = [];
@@ -1512,11 +1675,188 @@ function getSharedPavutinStaticGeos(): PavutinStaticGeoCache {
     trichoWhiskerGeoL: createLegSegmentSetaeGeo(0.28, 0.015, -1, 4, 0.082, 811),
     trichoWhiskerGeoR: createLegSegmentSetaeGeo(0.28, 0.015, 1, 4, 0.082, 823),
     shadowDiscGeo: new THREE.CircleGeometry(0.64, 24),
-    araneaScarfRingGeo: new THREE.TorusGeometry(0.088, 0.016, 8, 22),
-    araneaCrownCrestGeo: new THREE.TorusGeometry(0.055, 0.006, 6, 16, Math.PI),
-    elderCordLoopGeo: new THREE.TorusGeometry(0.068, 0.0075, 6, 18),
-    elderTalismanGeo: new THREE.OctahedronGeometry(0.036, 1),
+    araneaDiademGeo: (() => {
+      const hornParts: BakePart[] = [];
+      for (const side of [-1, 1] as const) {
+        const hornCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(side * 0.014, 0.126, 0.238),
+          new THREE.Vector3(side * 0.048, 0.156, 0.228),
+          new THREE.Vector3(side * 0.084, 0.172, 0.198),
+          new THREE.Vector3(side * 0.098, 0.162, 0.162),
+        ]);
+        hornParts.push({ geo: createTaperedCurveTubeGeo(hornCurve, 12, 0.0072, 0.0018, 6) });
+        const minorBranch = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(side * 0.042, 0.146, 0.224),
+          new THREE.Vector3(side * 0.064, 0.182, 0.214),
+          new THREE.Vector3(side * 0.072, 0.198, 0.192),
+        ]);
+        hornParts.push({ geo: createTaperedCurveTubeGeo(minorBranch, 8, 0.0048, 0.0012, 5) });
+      }
+      const merged = bakeAndMergeParts(hornParts);
+      for (let i = 0; i < hornParts.length; i++) hornParts[i].geo.dispose();
+      return merged;
+    })(),
+    araneaDiademCrestGeo: (() => {
+      const crestShape = new THREE.Shape();
+      crestShape.moveTo(0, 0.044);
+      crestShape.lineTo(0.014, 0.014);
+      crestShape.lineTo(0.028, 0.022);
+      crestShape.lineTo(0.012, -0.012);
+      crestShape.lineTo(0, -0.024);
+      crestShape.lineTo(-0.012, -0.012);
+      crestShape.lineTo(-0.028, 0.022);
+      crestShape.lineTo(-0.014, 0.014);
+      crestShape.closePath();
+      const geo = new THREE.ExtrudeGeometry(crestShape, {
+        depth: 0.007,
+        bevelEnabled: true,
+        bevelThickness: 0.003,
+        bevelSize: 0.0028,
+        bevelSegments: 2,
+      });
+      geo.center();
+      return geo;
+    })(),
+    araneaSashGeo: (() => {
+      const sashParts: BakePart[] = [];
+      for (const side of [-1, 1] as const) {
+        // Woven silk shawl draping gracefully from front chest lapel across shoulder blades, pedicel waist & abdomen flanks
+        const sashCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(side * 0.018, -0.028, 0.228),
+          new THREE.Vector3(side * 0.082, 0.028, 0.194),
+          new THREE.Vector3(side * 0.132, 0.098, 0.088),
+          new THREE.Vector3(side * 0.094, 0.09, -0.018),
+          new THREE.Vector3(side * 0.138, 0.056, -0.108),
+          new THREE.Vector3(side * 0.15, -0.012, -0.168),
+        ]);
+        sashParts.push({ geo: createTaperedCurveTubeGeo(sashCurve, 20, 0.0145, 0.0062, 7) });
+      }
+      const waistCollar = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.088, 0.064, -0.006),
+        new THREE.Vector3(-0.05, 0.094, -0.022),
+        new THREE.Vector3(0, 0.102, -0.028),
+        new THREE.Vector3(0.05, 0.094, -0.022),
+        new THREE.Vector3(0.088, 0.064, -0.006),
+      ]);
+      sashParts.push({ geo: createTaperedCurveTubeGeo(waistCollar, 14, 0.0135, 0.0135, 7) });
+      const frontCollar = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.086, 0.022, 0.198),
+        new THREE.Vector3(-0.044, -0.026, 0.232),
+        new THREE.Vector3(0, -0.036, 0.242),
+        new THREE.Vector3(0.044, -0.026, 0.232),
+        new THREE.Vector3(0.086, 0.022, 0.198),
+      ]);
+      sashParts.push({ geo: createTaperedCurveTubeGeo(frontCollar, 14, 0.012, 0.012, 7) });
+      const merged = bakeAndMergeParts(sashParts);
+      for (let i = 0; i < sashParts.length; i++) sashParts[i].geo.dispose();
+      return merged;
+    })(),
+    araneaSpinneretHaloGeo: (() => {
+      const haloCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.078, -0.012, -0.015),
+        new THREE.Vector3(-0.055, 0.058, -0.048),
+        new THREE.Vector3(0, 0.088, -0.064),
+        new THREE.Vector3(0.055, 0.058, -0.048),
+        new THREE.Vector3(0.078, -0.012, -0.015),
+      ]);
+      return createTaperedCurveTubeGeo(haloCurve, 16, 0.0032, 0.0032, 6);
+    })(),
+    araneaSilkPearlGeo: new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.0005, -0.014),
+        new THREE.Vector2(0.0075, -0.006),
+        new THREE.Vector2(0.0105, 0.0),
+        new THREE.Vector2(0.0075, 0.006),
+        new THREE.Vector2(0.0005, 0.014),
+      ],
+      8,
+    ),
+    elderCordLoopGeo: (() => {
+      const cordParts: BakePart[] = [];
+      for (const strand of [0, 1] as const) {
+        const pts: THREE.Vector3[] = [];
+        for (let i = 0; i <= 18; i++) {
+          const a = (i / 18) * Math.PI * 2;
+          const twist = a * 5 + strand * Math.PI;
+          const r = 0.072 + Math.cos(twist) * 0.0042;
+          const y = Math.sin(twist) * 0.0042;
+          pts.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r));
+        }
+        const curve = new THREE.CatmullRomCurve3(pts, true);
+        cordParts.push({ geo: new THREE.TubeGeometry(curve, 24, 0.0044, 5, true) });
+      }
+      const merged = bakeAndMergeParts(cordParts);
+      for (let i = 0; i < cordParts.length; i++) cordParts[i].geo.dispose();
+      return merged;
+    })(),
+    elderTalismanFrameGeo: (() => {
+      const frameShape = new THREE.Shape();
+      frameShape.moveTo(0, 0.046);
+      frameShape.quadraticCurveTo(0.036, 0.02, 0.032, -0.018);
+      frameShape.quadraticCurveTo(0.016, -0.048, 0, -0.056);
+      frameShape.quadraticCurveTo(-0.016, -0.048, -0.032, -0.018);
+      frameShape.quadraticCurveTo(-0.036, 0.02, 0, 0.046);
+      const hole = new THREE.Path();
+      hole.moveTo(0, 0.028);
+      hole.quadraticCurveTo(0.018, 0.008, 0.016, -0.014);
+      hole.quadraticCurveTo(0, -0.036, -0.016, -0.014);
+      hole.quadraticCurveTo(-0.018, 0.008, 0, 0.028);
+      frameShape.holes.push(hole);
+      const geo = new THREE.ExtrudeGeometry(frameShape, {
+        depth: 0.012,
+        bevelEnabled: true,
+        bevelThickness: 0.004,
+        bevelSize: 0.0035,
+        bevelSegments: 2,
+      });
+      geo.center();
+      return geo;
+    })(),
+    elderTalismanCoreGeo: new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.0005, -0.032),
+        new THREE.Vector2(0.014, -0.012),
+        new THREE.Vector2(0.017, 0.005),
+        new THREE.Vector2(0.011, 0.022),
+        new THREE.Vector2(0.0005, 0.034),
+      ],
+      8,
+    ),
     elderBeardGeo,
+    elderCrownGeo: (() => {
+      const crownShape = new THREE.Shape();
+      crownShape.moveTo(-0.068, -0.012);
+      crownShape.quadraticCurveTo(-0.054, 0.028, -0.028, 0.018);
+      crownShape.quadraticCurveTo(-0.014, 0.044, 0, 0.048);
+      crownShape.quadraticCurveTo(0.014, 0.044, 0.028, 0.018);
+      crownShape.quadraticCurveTo(0.054, 0.028, 0.068, -0.012);
+      crownShape.quadraticCurveTo(0, 0.004, -0.068, -0.012);
+      const geo = new THREE.ExtrudeGeometry(crownShape, {
+        depth: 0.016,
+        bevelEnabled: true,
+        bevelThickness: 0.0045,
+        bevelSize: 0.004,
+        bevelSegments: 2,
+      });
+      geo.center();
+      return geo;
+    })(),
+    elderLichenTuftGeo: (() => {
+      const frond = new THREE.Shape();
+      frond.moveTo(0, 0);
+      frond.quadraticCurveTo(0.012, 0.018, 0.006, 0.042);
+      frond.lineTo(0, 0.054);
+      frond.lineTo(-0.006, 0.042);
+      frond.quadraticCurveTo(-0.012, 0.018, 0, 0);
+      const geo = new THREE.ExtrudeGeometry(frond, {
+        depth: 0.004,
+        bevelEnabled: true,
+        bevelThickness: 0.002,
+        bevelSize: 0.002,
+        bevelSegments: 1,
+      });
+      return geo;
+    })(),
     mantleCollarCordGeo: (() => {
       const collarCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(-0.078, 0.095, 0.028),
@@ -1660,7 +2000,7 @@ export function createPavutinModel(
     roughness: isElder ? 0.94 : isAranea ? 0.84 : 0.9,
     metalness: 0.09,
     sheen: 1.0,
-    sheenRoughness: 0.16,
+    sheenRoughness: 0.36,
     sheenColor: new THREE.Color(isElder ? 0xe8f2ff : isAranea ? 0x7effcf : 0xcfe8ff),
     iridescence: isElder ? 0.28 : isAranea ? 0.56 : 0.42,
     iridescenceIOR: 1.36,
@@ -1910,8 +2250,11 @@ export function createPavutinModel(
   pedicelMembrane.position.set(0, 0.014, -0.015);
   body.add(pedicelMembrane);
 
+  const perRigInstanced: THREE.InstancedMesh[] = [];
+  const allyDummy = new THREE.Object3D();
+
   if (isAranea) {
-    // Aranea distinct woven emerald-gold mantle collar & lunar weaver crown crest
+    // Aranea distinct woven emerald-gold mantle collar, spinneret diadem, and fortress captivity silk-wax pearls
     const araneaScarfMat = new THREE.MeshPhysicalMaterial({
       color: 0x7effcf,
       emissive: 0x1a8f68,
@@ -1919,22 +2262,76 @@ export function createPavutinModel(
       roughness: 0.28,
       sheen: 1.0,
       sheenColor: new THREE.Color(0xd9fff0),
-      iridescence: 0.72,
+      iridescence: 0.76,
     });
-    perRigMats.push(araneaScarfMat);
-    const scarfRing = new THREE.Mesh(staticGeo.araneaScarfRingGeo, araneaScarfMat);
-    scarfRing.position.set(0, 0.02, -0.01);
-    scarfRing.rotation.x = 0.42;
-    body.add(scarfRing);
+    const araneaGoldWaxMat = new THREE.MeshPhysicalMaterial({
+      color: 0xe6b458,
+      emissive: 0x5c360c,
+      emissiveIntensity: 0.36,
+      roughness: 0.22,
+      metalness: 0.38,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.08,
+    });
+    perRigMats.push(araneaScarfMat, araneaGoldWaxMat);
 
-    const crownCrest = new THREE.Mesh(staticGeo.araneaCrownCrestGeo, araneaScarfMat);
-    crownCrest.position.set(0, 0.132, 0.23);
-    crownCrest.rotation.x = -0.35;
-    body.add(crownCrest);
+    const sashMesh = new THREE.Mesh(staticGeo.araneaSashGeo, araneaScarfMat);
+    sashMesh.castShadow = true;
+    body.add(sashMesh);
+
+    const diademHorns = new THREE.Mesh(staticGeo.araneaDiademGeo, araneaGoldWaxMat);
+    body.add(diademHorns);
+
+    const diademCrest = new THREE.Mesh(staticGeo.araneaDiademCrestGeo, dewSheenMat);
+    diademCrest.position.set(0, 0.145, 0.236);
+    diademCrest.rotation.x = -0.32;
+    body.add(diademCrest);
+
+    const chestBrooch = new THREE.Mesh(staticGeo.araneaDiademCrestGeo, araneaScarfMat);
+    chestBrooch.position.set(0, -0.036, 0.244);
+    chestBrooch.rotation.x = 0.38;
+    chestBrooch.scale.setScalar(0.88);
+    body.add(chestBrooch);
+
+    const araneaPearlsInst = new THREE.InstancedMesh(staticGeo.araneaSilkPearlGeo, araneaGoldWaxMat, 24);
+    let apIdx = 0;
+    // 10 golden-wax captivity beads along pedicel sash & shoulder wrap
+    for (let i = 0; i < 10; i++) {
+      const ang = -1.2 + (i / 9) * 2.4;
+      allyDummy.position.set(Math.sin(ang) * 0.092, 0.092 - Math.abs(ang) * 0.022, -0.02 + Math.cos(ang) * 0.018);
+      allyDummy.rotation.set(0.3, ang, 0);
+      allyDummy.scale.setScalar((0.92 + (i % 2) * 0.28) * 1.22);
+      allyDummy.updateMatrix();
+      araneaPearlsInst.setMatrixAt(apIdx++, allyDummy.matrix);
+    }
+    // 6 crown-diadem pearls along weaver horns
+    for (let i = 0; i < 6; i++) {
+      const side = i < 3 ? -1 : 1;
+      const step = i % 3;
+      allyDummy.position.set(side * (0.044 + step * 0.022), 0.156 + step * 0.014, 0.226 - step * 0.024);
+      allyDummy.rotation.set(0.4, side * 0.5, 0);
+      allyDummy.scale.setScalar((0.75 - step * 0.1) * 1.22);
+      allyDummy.updateMatrix();
+      araneaPearlsInst.setMatrixAt(apIdx++, allyDummy.matrix);
+    }
+    // 8 delicate silk-and-wax cocoon binding droplets draping along upper shawl & flanks
+    for (let i = 0; i < 8; i++) {
+      const side = i < 4 ? -1 : 1;
+      const step = i % 4;
+      allyDummy.position.set(side * (0.122 + step * 0.008), 0.068 - step * 0.014, 0.14 - step * 0.068);
+      allyDummy.rotation.set(0.8, 0, side * 0.35);
+      allyDummy.scale.setScalar(1.22);
+      allyDummy.updateMatrix();
+      araneaPearlsInst.setMatrixAt(apIdx++, allyDummy.matrix);
+    }
+    araneaPearlsInst.instanceMatrix.needsUpdate = true;
+    araneaPearlsInst.computeBoundingSphere();
+    perRigInstanced.push(araneaPearlsInst);
+    body.add(araneaPearlsInst);
   }
 
   if (isElder) {
-    // Elder Uspokh: Glowing Fossilized Amber Moon-Talisman Pendant + Braided Silk Neck Collar
+    // Elder Uspokh: Glowing Fossilized Amber Moon-Talisman Pendant + Braided Silk Neck Collar + Lichen Sage Crown & Cascading Beard
     amuletMat = new THREE.MeshPhysicalMaterial({
       color: 0xffc663,
       emissive: 0xd97d1a,
@@ -1945,21 +2342,69 @@ export function createPavutinModel(
       clearcoatRoughness: 0.05,
       iridescence: 0.45,
     });
-    perRigMats.push(amuletMat);
+    const elderMossMat = new THREE.MeshPhysicalMaterial({
+      color: 0x8db099,
+      emissive: 0x1a382c,
+      emissiveIntensity: 0.32,
+      normalMap: textures.spiderChitinNormal,
+      normalScale: new THREE.Vector2(1.1, 1.1),
+      roughness: 0.86,
+      metalness: 0.04,
+      sheen: 0.92,
+      sheenColor: new THREE.Color(0xdaf4e6),
+    });
+    perRigMats.push(amuletMat, elderMossMat);
+
     const cordLoop = new THREE.Mesh(staticGeo.elderCordLoopGeo, silkGlowMat);
     cordLoop.position.set(0, 0.008, 0.005);
     cordLoop.rotation.x = 0.35;
     body.add(cordLoop);
 
-    const talisman = new THREE.Mesh(staticGeo.elderTalismanGeo, amuletMat);
-    talisman.scale.set(0.88, 1.35, 0.62);
-    talisman.position.set(0, -0.068, 0.19);
-    talisman.rotation.x = -0.35;
-    body.add(talisman);
+    const talismanGroup = new THREE.Group();
+    talismanGroup.position.set(0, -0.084, 0.236);
+    talismanGroup.rotation.x = -0.32;
+    talismanGroup.scale.setScalar(1.24);
+    const talismanFrame = new THREE.Mesh(staticGeo.elderTalismanFrameGeo, warmChitinMat);
+    const talismanCore = new THREE.Mesh(staticGeo.elderTalismanCoreGeo, amuletMat);
+    talismanGroup.add(talismanFrame, talismanCore);
+    body.add(talismanGroup);
 
-    // Elder Frosted Silver Beard / Whisker Tufts curving beside chelicerae
+    const elderCrownMesh = new THREE.Mesh(staticGeo.elderCrownGeo, elderMossMat);
+    elderCrownMesh.position.set(0, 0.148, 0.214);
+    elderCrownMesh.rotation.x = -0.32;
+    elderCrownMesh.scale.setScalar(1.18);
+    body.add(elderCrownMesh);
+
+    // Elder Frosted Silver Braided Beard / Whisker Tendrils curving beside chelicerae
     const elderBeardMesh = new THREE.Mesh(staticGeo.elderBeardGeo, silkGlowMat);
     body.add(elderBeardMesh);
+
+    const elderLichenInst = new THREE.InstancedMesh(staticGeo.elderLichenTuftGeo, elderMossMat, 28);
+    let elIdx = 0;
+    // 12 frosted lichen fronds framing the cephalothorax mantle rim
+    for (let i = 0; i < 12; i++) {
+      const side = i < 6 ? -1 : 1;
+      const step = i % 6;
+      const z = 0.215 - step * 0.048;
+      allyDummy.position.set(side * (0.132 - step * 0.006), 0.102 + Math.sin(step) * 0.012, z);
+      allyDummy.rotation.set(-0.52 - step * 0.08, side * 0.45, side * (-0.58 - step * 0.06));
+      allyDummy.scale.setScalar(1.05 + (step % 2) * 0.32);
+      allyDummy.updateMatrix();
+      elderLichenInst.setMatrixAt(elIdx++, allyDummy.matrix);
+    }
+    // 16 ancient moss-lichen scales along dorsal carapace & pedicel collar (imbricated flush)
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 15) * Math.PI * 1.4 - Math.PI * 0.7;
+      allyDummy.position.set(Math.sin(ang) * 0.095, 0.114 + Math.cos(ang) * 0.02, 0.028 + Math.cos(ang) * 0.045);
+      allyDummy.rotation.set(-1.35, ang * 0.55, 0);
+      allyDummy.scale.set(1.12, 0.65, 0.85 + (i % 3) * 0.18);
+      allyDummy.updateMatrix();
+      elderLichenInst.setMatrixAt(elIdx++, allyDummy.matrix);
+    }
+    elderLichenInst.instanceMatrix.needsUpdate = true;
+    elderLichenInst.computeBoundingSphere();
+    perRigInstanced.push(elderLichenInst);
+    body.add(elderLichenInst);
   }
 
   // 2. Sculpted Teardrop Abdomen + Segmented Dorsal Tergite Plates + Micro-Dewdrop Beads + Ventral Book-Lung Gill Louvers + 6-Nozzle Spinneret Rosette + Lunar Silk Sail
@@ -2027,6 +2472,10 @@ export function createPavutinModel(
   const spinneretGlandRing = new THREE.Mesh(staticGeo.spinneretGlandRingGeo, dewSheenMat);
   spinneretGlandRing.position.set(0, -0.005, -0.052);
   spinneretGroup.add(spinneretGlandRing);
+  if (isAranea) {
+    const araneaHaloMesh = new THREE.Mesh(staticGeo.araneaSpinneretHaloGeo, silkGlowMat);
+    spinneretGroup.add(araneaHaloMesh);
+  }
 
   // Foldable Lunar Silk Sail ("Парус") anchored to spinneret rosette — unfurls during airborne wind-gliding
   const sailGroup = new THREE.Group();
@@ -2579,6 +3028,9 @@ export function createPavutinModel(
     dispose: () => {
       if (isHeroPavutin) sailGeo.dispose();
       mantleGeo?.dispose();
+      for (let i = 0; i < perRigInstanced.length; i++) {
+        perRigInstanced[i].dispose();
+      }
       for (let i = 0; i < perRigMats.length; i++) {
         perRigMats[i].dispose();
       }
@@ -2600,26 +3052,26 @@ export function createKhryazhSyakayaModel(
   root.add(body);
 
   const chitinDark = new THREE.MeshPhysicalMaterial({
-    color: 0x160f0d,
-    normalMap: textures.waspScaleNormal,
-    normalScale: new THREE.Vector2(1.18, 1.18),
+    color: 0x18110e,
+    normalMap: textures.spiderChitinNormal,
+    normalScale: new THREE.Vector2(0.28, 0.28),
     roughnessMap: textures.chitinMicroScratchMap,
-    roughness: 0.19,
-    metalness: 0.34,
-    clearcoat: 0.98,
-    clearcoatRoughness: 0.08,
-    sheen: 0.44,
+    roughness: 0.17,
+    metalness: 0.36,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.07,
+    sheen: 0.38,
     sheenRoughness: 0.36,
-    sheenColor: new THREE.Color(0xe39e4c),
-    iridescence: 0.42,
+    sheenColor: new THREE.Color(0xd99244),
+    iridescence: 0.44,
     iridescenceIOR: 1.36,
   });
-  applyNocturnalFresnelShader(chitinDark, 0xe89b44, 2.9, 0.44, 'ichn_dark');
+  applyNocturnalFresnelShader(chitinDark, 0xe89b44, 3.0, 0.36, 'ichn_dark');
 
   const amberCarapaceMat = new THREE.MeshPhysicalMaterial({
     color: 0xd16c22,
-    normalMap: textures.waspScaleNormal,
-    normalScale: new THREE.Vector2(1.25, 1.25),
+    normalMap: textures.spiderChitinNormal,
+    normalScale: new THREE.Vector2(0.32, 0.32),
     roughnessMap: textures.chitinMicroScratchMap,
     roughness: 0.18,
     metalness: 0.24,
@@ -2630,13 +3082,13 @@ export function createKhryazhSyakayaModel(
     iridescence: 0.52,
     iridescenceIOR: 1.35,
   });
-  applyNocturnalFresnelShader(amberCarapaceMat, 0xffb85c, 2.7, 0.38, 'ichn_amber');
+  applyNocturnalFresnelShader(amberCarapaceMat, 0xffb85c, 2.8, 0.34, 'ichn_amber');
 
   const scaleArmorMat = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     map: textures.waspScaleMap,
     normalMap: textures.waspScaleNormal,
-    normalScale: new THREE.Vector2(1.32, 1.32),
+    normalScale: new THREE.Vector2(0.42, 0.42),
     roughnessMap: textures.chitinMicroScratchMap,
     roughness: 0.19,
     metalness: 0.3,
@@ -2645,7 +3097,7 @@ export function createKhryazhSyakayaModel(
     iridescence: 0.58,
     iridescenceIOR: 1.38,
   });
-  applyNocturnalFresnelShader(scaleArmorMat, 0xffc668, 2.8, 0.38, 'ichn_armor');
+  applyNocturnalFresnelShader(scaleArmorMat, 0xffc668, 2.9, 0.34, 'ichn_armor');
 
   const antennaBandMat = new THREE.MeshPhysicalMaterial({
     color: 0xf4ecd8,
@@ -2683,10 +3135,10 @@ export function createKhryazhSyakayaModel(
   const waspSetaePointMat = new THREE.PointsMaterial({
     color: 0xffcf82,
     map: textures.setaeHairMap,
-    size: 0.042,
+    size: 0.028,
     sizeAttenuation: true,
     transparent: true,
-    opacity: 0.5,
+    opacity: 0.46,
     alphaTest: 0.08,
     depthWrite: false,
   });
@@ -2694,7 +3146,7 @@ export function createKhryazhSyakayaModel(
   const compoundEyeMat = new THREE.MeshPhysicalMaterial({
     color: 0x2b120c,
     normalMap: textures.compoundEyeNormal,
-    normalScale: new THREE.Vector2(1.18, 1.18),
+    normalScale: new THREE.Vector2(0.62, 0.62),
     roughness: 0.09,
     metalness: 0.26,
     clearcoat: 1.0,
@@ -2733,70 +3185,214 @@ export function createKhryazhSyakayaModel(
     blending: THREE.AdditiveBlending,
   });
 
-  // 1. High-Humped Sculpted Ichneumonid Mesosoma (Mesonotum + Raised Scutellum + Striated Propodeum + Pronotum + Tegulae)
-  const thorax = new THREE.Mesh(createSculptedWaspThoraxGeo(), chitinDark);
+  // 1. High-Humped Sculpted Ichneumonid Mesosoma (Mesonotum + Lathe Scutellum + Propodeum + Beveled Pronotum Collar + Sutures + Instanced Velvet & Scales)
+  const waspThoraxGeo = createSculptedWaspThoraxGeo();
+  waspThoraxGeo.computeTangents();
+  const thorax = new THREE.Mesh(waspThoraxGeo, chitinDark);
   thorax.scale.set(0.86, 1.08, 1.06);
   thorax.castShadow = true;
   thorax.receiveShadow = true;
   body.add(thorax);
 
   const thoraxFuzz = createEllipsoidSetae(
-    0.25,
-    0.28,
-    0.28,
-    88,
-    0.04,
+    0.225,
+    0.255,
+    0.26,
+    56,
+    0.022,
     937,
     0x3b2412,
     0xf2bd6b,
     waspSetaeLineMat,
     waspSetaePointMat,
-    -0.1,
-    54,
+    0.05,
+    36,
   );
   thorax.add(thoraxFuzz.lines);
   if (thoraxFuzz.points) thorax.add(thoraxFuzz.points);
 
-  const scutellum = new THREE.Mesh(
-    new THREE.SphereGeometry(0.135, 16, 12),
-    amberCarapaceMat,
-  );
-  scutellum.scale.set(0.95, 0.72, 1.12);
+  // Sculpted Lathe Scutellum Crest (dorsal dome + narrowed posterior flange)
+  const scutellumProfile = [
+    new THREE.Vector2(0.012, -0.145),
+    new THREE.Vector2(0.088, -0.09),
+    new THREE.Vector2(0.132, -0.015),
+    new THREE.Vector2(0.118, 0.068),
+    new THREE.Vector2(0.072, 0.128),
+    new THREE.Vector2(0.018, 0.148),
+  ];
+  const scutellumGeo = new THREE.LatheGeometry(scutellumProfile, 18);
+  scutellumGeo.rotateX(Math.PI / 2);
+  scutellumGeo.scale(0.95, 0.72, 1.08);
+  scutellumGeo.computeVertexNormals();
+  scutellumGeo.computeTangents();
+  const scutellum = new THREE.Mesh(scutellumGeo, amberCarapaceMat);
   scutellum.position.set(0, 0.255, -0.11);
   body.add(scutellum);
 
-  const propodeum = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.145, 0.068, 0.24, 12),
-    scaleArmorMat,
-  );
-  propodeum.rotation.x = Math.PI * 0.42;
+  // Tapered Propodeum Plate with Longitudinal Dorsal Ridge
+  const propProfile = [
+    new THREE.Vector2(0.054, -0.125),
+    new THREE.Vector2(0.104, -0.06),
+    new THREE.Vector2(0.142, 0.04),
+    new THREE.Vector2(0.15, 0.12),
+  ];
+  const propodeumGeo = new THREE.LatheGeometry(propProfile, 16);
+  propodeumGeo.rotateX(Math.PI * 0.42);
+  propodeumGeo.scale(0.94, 0.86, 1.0);
+  propodeumGeo.computeVertexNormals();
+  propodeumGeo.computeTangents();
+  const propodeum = new THREE.Mesh(propodeumGeo, scaleArmorMat);
   propodeum.position.set(0, 0.02, -0.34);
   body.add(propodeum);
 
+  // Swept Anatomical Pronotum Collar Arch
+  const pronotumArc = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.175, -0.04, 0.205),
+    new THREE.Vector3(-0.13, 0.108, 0.25),
+    new THREE.Vector3(0, 0.16, 0.27),
+    new THREE.Vector3(0.13, 0.108, 0.25),
+    new THREE.Vector3(0.175, -0.04, 0.205),
+  ]);
   const pronotum = new THREE.Mesh(
-    new THREE.TorusGeometry(0.175, 0.048, 8, 18),
+    createTaperedCurveTubeGeo(pronotumArc, 16, 0.028, 0.028, 7),
     amberCarapaceMat,
   );
-  pronotum.position.set(0, 0.06, 0.25);
-  pronotum.scale.set(1.02, 0.88, 0.72);
   body.add(pronotum);
 
+  // Flush Bilateral Mesopleural Suture Carinae & Tegulae Wing-Base Shields
+  const mesopleuralSutureCurveL = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.172, 0.132, 0.145),
+    new THREE.Vector3(-0.205, 0.005, -0.02),
+    new THREE.Vector3(-0.145, -0.105, -0.22),
+  ]);
+  const mesopleuralSutureCurveR = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.172, 0.132, 0.145),
+    new THREE.Vector3(0.205, 0.005, -0.02),
+    new THREE.Vector3(0.145, -0.105, -0.22),
+  ]);
+  body.add(
+    new THREE.Mesh(createTaperedCurveTubeGeo(mesopleuralSutureCurveL, 10, 0.0068, 0.0045, 6), waspMembraneMat),
+    new THREE.Mesh(createTaperedCurveTubeGeo(mesopleuralSutureCurveR, 10, 0.0068, 0.0045, 6), waspMembraneMat),
+  );
+
+  const tegulaShape = new THREE.Shape();
+  tegulaShape.moveTo(0, -0.068);
+  tegulaShape.quadraticCurveTo(0.045, -0.02, 0.038, 0.045);
+  tegulaShape.quadraticCurveTo(0, 0.075, -0.038, 0.045);
+  tegulaShape.quadraticCurveTo(-0.045, -0.02, 0, -0.068);
+  const tegulaGeo = new THREE.ExtrudeGeometry(tegulaShape, {
+    depth: 0.024,
+    bevelEnabled: true,
+    bevelThickness: 0.009,
+    bevelSize: 0.008,
+    bevelSegments: 2,
+  });
+  tegulaGeo.center();
+  tegulaGeo.rotateX(Math.PI * 0.42);
   for (const s of [-1, 1] as const) {
-    const tegula = new THREE.Mesh(
-      new THREE.SphereGeometry(0.056, 10, 8),
-      amberCarapaceMat,
-    );
-    tegula.scale.set(0.72, 0.62, 1.35);
-    tegula.position.set(s * 0.15, 0.235, 0.14);
+    const tegula = new THREE.Mesh(tegulaGeo, amberCarapaceMat);
+    tegula.position.set(s * 0.155, 0.235, 0.14);
+    tegula.rotation.z = -s * 0.28;
     body.add(tegula);
   }
 
-  // 2. Triangular Hypognathous Head w/ Vertex Ocelli, Faceted Kidney Eyes, Mandibles & Signature White-Banded Long Filiform Antennae
+  // Instanced Golden Thoracic Velvet Bristles (112 fine swept micro-setae, 1 draw-call)
+  const waspVelvetGeo = new THREE.ConeGeometry(0.0042, 0.036, 4);
+  waspVelvetGeo.translate(0, 0.018, 0);
+  const waspVelvetMat = new THREE.MeshStandardMaterial({
+    color: 0xffd178,
+    emissive: 0x522e08,
+    emissiveIntensity: 0.24,
+    roughness: 0.56,
+    metalness: 0.08,
+  });
+  const waspVelvetCount = 112;
+  const waspVelvetInst = new THREE.InstancedMesh(waspVelvetGeo, waspVelvetMat, waspVelvetCount);
+  const wDummy = new THREE.Object3D();
+  const wUp = new THREE.Vector3(0, 1, 0);
+  const wDir = new THREE.Vector3();
+  const wTint = new THREE.Color();
+  let wSeed = 4219;
+  const wRnd = () => {
+    wSeed = (wSeed * 16807) % 2147483647;
+    return (wSeed - 1) / 2147483646;
+  };
+  let wWritten = 0;
+  let wTries = 0;
+  while (wWritten < waspVelvetCount && wTries < 600) {
+    wTries++;
+    const th = wRnd() * Math.PI * 2;
+    const ph = Math.acos(2 * wRnd() - 1);
+    const nx = Math.sin(ph) * Math.cos(th);
+    const ny = Math.cos(ph);
+    const nz = Math.sin(ph) * Math.sin(th);
+    if (ny < 0.05) continue;
+    wDummy.position.set(nx * 0.21, ny * 0.245 + 0.015, nz * 0.33);
+    wDir.set(nx * 0.36, ny * 0.42 + 0.18, nz * 0.3 - 0.78).normalize();
+    wDummy.quaternion.setFromUnitVectors(wUp, wDir);
+    const ws = 0.75 + wRnd() * 0.45;
+    wDummy.scale.setScalar(ws);
+    wDummy.updateMatrix();
+    waspVelvetInst.setMatrixAt(wWritten, wDummy.matrix);
+    wTint.setHSL(0.095 + wRnd() * 0.03, 0.72, 0.6 + wRnd() * 0.14);
+    waspVelvetInst.setColorAt(wWritten, wTint);
+    wWritten++;
+  }
+  waspVelvetInst.count = wWritten;
+  if (waspVelvetInst.instanceColor) waspVelvetInst.instanceColor.needsUpdate = true;
+  waspVelvetInst.computeBoundingSphere();
+  body.add(waspVelvetInst);
+
+  // Instanced Overlapping Chitin Scales on Propodeum & Dorsal Mesonotum (64 flush armor micro-plates)
+  const waspScalePlateShape = new THREE.Shape();
+  waspScalePlateShape.moveTo(0, -0.014);
+  waspScalePlateShape.quadraticCurveTo(0.013, 0.002, 0.01, 0.018);
+  waspScalePlateShape.lineTo(0, 0.025);
+  waspScalePlateShape.lineTo(-0.01, 0.018);
+  waspScalePlateShape.quadraticCurveTo(-0.013, 0.002, 0, -0.014);
+  const waspScalePlateGeo = new THREE.ExtrudeGeometry(waspScalePlateShape, {
+    depth: 0.004,
+    bevelEnabled: true,
+    bevelThickness: 0.0015,
+    bevelSize: 0.0015,
+    bevelSegments: 1,
+  });
+  waspScalePlateGeo.center();
+  const waspScaleCount = 64;
+  const waspScaleInst = new THREE.InstancedMesh(waspScalePlateGeo, scaleArmorMat, waspScaleCount);
+  let scWritten = 0;
+  for (let row = 0; row < 8; row++) {
+    const tRow = row / 7;
+    const zPos = 0.17 - tRow * 0.52;
+    const archW = 0.125 * (1 - tRow * 0.34);
+    for (let col = 0; col < 8; col++) {
+      const u = (col / 7 - 0.5) * 2;
+      const xPos = u * archW;
+      const yPos = 0.228 - u * u * 0.088 - tRow * 0.082;
+      wDummy.position.set(xPos, yPos, zPos);
+      wDummy.rotation.set(-Math.PI * 0.42 + tRow * 0.16, 0, -u * 0.48);
+      const scScale = 0.8 + ((row + col) % 3) * 0.12;
+      wDummy.scale.setScalar(scScale);
+      wDummy.updateMatrix();
+      waspScaleInst.setMatrixAt(scWritten, wDummy.matrix);
+      wTint.setHSL(0.078 + (row % 2) * 0.016, 0.72, 0.45 + (1 - Math.abs(u)) * 0.22);
+      waspScaleInst.setColorAt(scWritten, wTint);
+      scWritten++;
+    }
+  }
+  waspScaleInst.count = scWritten;
+  if (waspScaleInst.instanceColor) waspScaleInst.instanceColor.needsUpdate = true;
+  waspScaleInst.computeBoundingSphere();
+  body.add(waspScaleInst);
+
+  // 2. Triangular Hypognathous Head w/ Vertex Ocelli, Faceted Kidney Eyes, Supraorbital Brow Ridges, Mandibles & White-Banded Antennae
   const head = new THREE.Group();
   head.position.set(0, 0.05, 0.5);
   body.add(head);
 
-  const cranium = new THREE.Mesh(createSculptedWaspHeadGeo(), chitinDark);
+  const waspHeadGeo = createSculptedWaspHeadGeo();
+  waspHeadGeo.computeTangents();
+  const cranium = new THREE.Mesh(waspHeadGeo, chitinDark);
   cranium.scale.set(0.96, 1.02, 0.9);
   cranium.castShadow = true;
   cranium.receiveShadow = true;
@@ -2821,7 +3417,8 @@ export function createKhryazhSyakayaModel(
     head.add(oc);
   });
 
-  const eyeGeo = new THREE.SphereGeometry(0.098, 16, 12);
+  const eyeGeo = new THREE.SphereGeometry(0.098, 18, 14);
+  eyeGeo.computeTangents();
   const antScapeGeo = new THREE.CylinderGeometry(0.015, 0.012, 0.13, 8);
   const antPedicelGeo = new THREE.SphereGeometry(0.016, 8, 8);
   const mandibleGeo = new THREE.ConeGeometry(0.025, 0.11, 7);
@@ -2841,6 +3438,19 @@ export function createKhryazhSyakayaModel(
     eye.scale.set(0.72, 1.32, 0.94);
     eye.position.set(s * 0.145, 0.028, 0.045);
     head.add(eye);
+
+    // Supraorbital Brow Ridge (chitin carina rim shielding each compound eye)
+    const browCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 0.072, 0.145, 0.092),
+      new THREE.Vector3(s * 0.142, 0.158, 0.064),
+      new THREE.Vector3(s * 0.195, 0.088, 0.018),
+    ]);
+    head.add(
+      new THREE.Mesh(
+        createTaperedCurveTubeGeo(browCurve, 8, 0.014, 0.006, 6),
+        amberCarapaceMat,
+      ),
+    );
 
     // Sweeping curved multisegment Ichneumonid filamentous antenna (basal dark, creamy white subapical ring, curling tip)
     const antGroup = antennae[idx];
@@ -2919,7 +3529,33 @@ export function createKhryazhSyakayaModel(
   postpetiole.position.set(0, 0.03, -0.41);
   abdomen.add(postpetiole);
 
-  // 7 laterally compressed sickle-arched metasoma tergites (russet-amber mid-gaster transitioning to glossy ebony apex)
+  // 7 laterally compressed sickle-arched metasoma tergites (LatheGeometry overlapping armor plates with sealed front/rear caps)
+  const createIchnTergiteGeo = (
+    r: number,
+    sx: number,
+    sy: number,
+    sz: number,
+    capFront = false,
+    capBack = false,
+  ): THREE.BufferGeometry => {
+    const hl = r * sz;
+    const pts: THREE.Vector2[] = [
+      new THREE.Vector2(r * 0.62, -hl),
+      new THREE.Vector2(r * 0.94, -hl * 0.45),
+      new THREE.Vector2(r * 1.03, 0.0),
+      new THREE.Vector2(r * 0.96, hl * 0.54),
+      new THREE.Vector2(r * 0.78, hl * 0.95),
+      new THREE.Vector2(r * 0.68, hl),
+    ];
+    if (capBack) pts.unshift(new THREE.Vector2(0.004, -hl * 1.05));
+    if (capFront) pts.push(new THREE.Vector2(0.004, hl * 1.05));
+    const geo = new THREE.LatheGeometry(pts, 18);
+    geo.rotateX(Math.PI / 2);
+    geo.scale(sx, sy, 1.0);
+    geo.computeVertexNormals();
+    geo.computeTangents();
+    return geo;
+  };
   const tergiteSpecs = [
     { z: -0.54, y: 0.04, r: 0.145, sx: 0.72, sy: 0.96, sz: 1.05, mat: amberCarapaceMat },
     { z: -0.71, y: 0.045, r: 0.182, sx: 0.68, sy: 1.04, sz: 1.08, mat: amberCarapaceMat },
@@ -2932,10 +3568,9 @@ export function createKhryazhSyakayaModel(
   const ringMembraneGeo = new THREE.TorusGeometry(1, 0.042, 6, 16);
   tergiteSpecs.forEach((tg, i) => {
     const seg = new THREE.Mesh(
-      new THREE.SphereGeometry(tg.r, 16, 12),
+      createIchnTergiteGeo(tg.r, tg.sx, tg.sy, tg.sz, i === 0, i === tergiteSpecs.length - 1),
       tg.mat,
     );
-    seg.scale.set(tg.sx, tg.sy, tg.sz);
     seg.position.set(0, tg.y, tg.z);
     if (i >= 1 && i <= 3) {
       seg.castShadow = true;
@@ -2986,80 +3621,169 @@ export function createKhryazhSyakayaModel(
     ovipositorGroup.add(sheathMesh);
   }
 
-  // 4. Long Slender Dangling Ichneumonid Legs (Coxa, Trochanter+Trochantellus, Femur, Tibia w/ Apical Spurs, Long Tarsus)
+  // 4. Continuous Articulated Ichneumonid Legs (Coxa -> Trochantellus -> Femur Pivot -> Knee Cuff + Tibia + Spur -> Tarsus Pivot)
   const legs: THREE.Group[] = [];
   const wCoxaGeo = new THREE.SphereGeometry(0.032, 8, 8);
   const wTrochantGeo = new THREE.SphereGeometry(0.022, 7, 7);
-  const wFemurGeo = new THREE.CylinderGeometry(0.019, 0.014, 0.31, 7);
-  const wTibiaGeo = new THREE.CylinderGeometry(0.012, 0.0075, 0.42, 7);
-  const wTarsusGeo = new THREE.CylinderGeometry(0.006, 0.0024, 0.24, 6);
-  const spurGeo = new THREE.ConeGeometry(0.0045, 0.055, 5);
+  const wFemurGeo = createTaperedCurveTubeGeo(
+    new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0.018, -0.13, 0.02),
+      new THREE.Vector3(0.01, -0.27, -0.005),
+    ]),
+    8,
+    0.021,
+    0.014,
+    7,
+  );
+  const wTibiaGeo = createTaperedCurveTubeGeo(
+    new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0.008, -0.17, -0.014),
+      new THREE.Vector3(0, -0.35, -0.02),
+    ]),
+    8,
+    0.013,
+    0.0075,
+    7,
+  );
+  const wTarsusGeo = createTaperedCurveTubeGeo(
+    new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, -0.10, -0.028),
+      new THREE.Vector3(0, -0.20, -0.075),
+    ]),
+    7,
+    0.0068,
+    0.0022,
+    6,
+  );
+  const spurGeo = new THREE.ConeGeometry(0.0045, 0.052, 5);
+  const kneeCuffGeo = new THREE.TorusGeometry(0.015, 0.0048, 6, 10);
   for (let i = 0; i < 3; i++) {
     const isHind = i === 2;
-    const lenMult = isHind ? 1.38 : i === 1 ? 1.12 : 0.96;
+    const lenMult = isHind ? 1.32 : i === 1 ? 1.1 : 0.94;
     for (const s of [-1, 1] as const) {
       const leg = new THREE.Group();
-      leg.position.set(s * (0.145 + (isHind ? -0.02 : 0)), -0.14, 0.18 - i * 0.21);
+      leg.position.set(s * (0.142 + (isHind ? -0.018 : 0)), -0.135, 0.175 - i * 0.2);
 
       const coxa = new THREE.Mesh(wCoxaGeo, isHind ? amberCarapaceMat : chitinDark);
-      coxa.scale.set(0.9, 1.35 * (isHind ? 1.25 : 1), 0.9);
+      coxa.scale.set(0.9, 1.32 * (isHind ? 1.2 : 1), 0.9);
       leg.add(coxa);
 
       const trochant = new THREE.Mesh(wTrochantGeo, waspMembraneMat);
-      trochant.position.set(s * 0.024, -0.042, -0.015);
+      trochant.position.set(s * 0.016, -0.036, -0.01);
       leg.add(trochant);
 
+      // Femur pivot rooted directly at trochantellus socket
+      const femPivot = new THREE.Group();
+      femPivot.position.set(s * 0.016, -0.036, -0.01);
+      femPivot.rotation.z = s * (isHind ? 0.42 : 0.56);
+      femPivot.rotation.x = -0.28 - i * 0.14;
+      leg.add(femPivot);
+
       const fem = new THREE.Mesh(wFemurGeo, isHind ? amberCarapaceMat : chitinDark);
-      fem.scale.set(1, lenMult, 1);
-      fem.rotation.z = s * (isHind ? 0.44 : 0.62);
-      fem.rotation.x = -0.34 - i * 0.16;
-      fem.position.set(s * 0.078, -0.095 * lenMult, -0.055);
+      fem.scale.set(s, lenMult, 1);
       fem.castShadow = true;
-      leg.add(fem);
+      femPivot.add(fem);
+
+      // Knee joint anchored cleanly at distal tip of scaled femur (s * 0.01, -0.27 * lenMult, -0.005)
+      const kneePivot = new THREE.Group();
+      kneePivot.position.set(s * 0.01, -0.27 * lenMult, -0.005);
+      kneePivot.rotation.z = -s * (isHind ? 0.22 : 0.3);
+      kneePivot.rotation.x = -0.34 - i * 0.12;
+      femPivot.add(kneePivot);
+
+      const kneeCuff = new THREE.Mesh(kneeCuffGeo, waspMembraneMat);
+      kneeCuff.rotation.x = Math.PI * 0.48;
+      kneePivot.add(kneeCuff);
 
       const tib = new THREE.Mesh(wTibiaGeo, isHind ? chitinDark : amberCarapaceMat);
-      tib.scale.set(1, lenMult, 1);
-      tib.rotation.z = s * (isHind ? 0.18 : 0.26);
-      tib.rotation.x = -0.58 - i * 0.22;
-      tib.position.set(s * 0.132, -0.29 * lenMult, -0.21 * lenMult);
-      leg.add(tib);
-
-      const tars = new THREE.Mesh(wTarsusGeo, isHind ? antennaBandMat : chitinDark);
-      tars.position.set(s * 0.01, -0.22 * lenMult, -0.055);
-      tars.rotation.x = -0.45;
-      tib.add(tars);
+      tib.scale.set(s, lenMult, 1);
+      kneePivot.add(tib);
 
       const spur = new THREE.Mesh(spurGeo, amberCarapaceMat);
-      spur.position.set(s * 0.014, -0.12 * lenMult, 0.012);
-      spur.rotation.z = -s * 0.72;
-      tib.add(spur);
+      spur.position.set(s * 0.006, -0.33 * lenMult, -0.012);
+      spur.rotation.z = -s * 0.52;
+      spur.rotation.x = -0.35;
+      kneePivot.add(spur);
+
+      // Tarsus pivot seated directly at apical tip of tibia (0, -0.35 * lenMult, -0.02)
+      const tarsPivot = new THREE.Group();
+      tarsPivot.position.set(0, -0.35 * lenMult, -0.02);
+      tarsPivot.rotation.x = -0.22;
+      kneePivot.add(tarsPivot);
+
+      const tars = new THREE.Mesh(wTarsusGeo, isHind ? waspMembraneMat : chitinDark);
+      tars.scale.setScalar(lenMult);
+      tarsPivot.add(tars);
 
       body.add(leg);
       legs.push(leg);
     }
   }
 
-  // 5. Elongated Cambered Ichneumonid Forewings & Hindwings w/ Costal Vein & Dark Pterostigma
+  // 5. Elongated Cambered Ichneumonid Forewings & Hindwings w/ Symmetric Leading Costal Veins & Pterostigma
   const forewingGeo = createCamberedWingGeo(1.38, 0.48, 8, 4);
+  const forewingGeoR = createMirroredRightWingGeo(forewingGeo);
   const hindwingGeo = createCamberedWingGeo(0.94, 0.33, 6, 3);
+  const hindwingGeoR = createMirroredRightWingGeo(hindwingGeo);
   const blurGeo = new THREE.PlaneGeometry(1.46, 0.66);
   blurGeo.translate(0.73, 0, 0);
-  const costalVeinGeoF = new THREE.CylinderGeometry(0.008, 0.012, 1.32, 6);
-  costalVeinGeoF.rotateZ(-Math.PI / 2);
-  costalVeinGeoF.translate(0.66, 0.12, 0.018);
+
+  const makeWaspForewingRibs = (ySign: 1 | -1) => {
+    const costalCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.05, 0.0, 0.014),
+      new THREE.Vector3(0.42, ySign * 0.132, 0.044),
+      new THREE.Vector3(0.88, ySign * 0.155, 0.046),
+      new THREE.Vector3(1.28, ySign * 0.102, 0.022),
+    ]);
+    const costalTube = createTaperedCurveTubeGeo(costalCurve, 10, 0.0048, 0.002, 6);
+    const radialCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.055, 0.0, 0.014),
+      new THREE.Vector3(0.52, ySign * 0.05, 0.048),
+      new THREE.Vector3(1.18, ySign * 0.075, 0.026),
+    ]);
+    const radialTube = createTaperedCurveTubeGeo(radialCurve, 8, 0.0032, 0.0014, 5);
+    const stigmaShape = new THREE.Shape();
+    stigmaShape.moveTo(-0.082, 0);
+    stigmaShape.lineTo(0, 0.016);
+    stigmaShape.lineTo(0.082, 0);
+    stigmaShape.lineTo(0, -0.014);
+    stigmaShape.closePath();
+    const rawStigma = new THREE.ExtrudeGeometry(stigmaShape, {
+      depth: 0.005,
+      bevelEnabled: true,
+      bevelThickness: 0.0016,
+      bevelSize: 0.0016,
+      bevelSegments: 1,
+    });
+    rawStigma.center();
+    const merged = bakeAndMergeParts([
+      { geo: costalTube },
+      { geo: radialTube },
+      { geo: rawStigma, pos: [0.89, ySign * 0.144, 0.045] },
+    ]);
+    costalTube.dispose();
+    radialTube.dispose();
+    rawStigma.dispose();
+    return merged;
+  };
+  const forewingRibsGeoL = makeWaspForewingRibs(1);
+  const forewingRibsGeoR = makeWaspForewingRibs(-1);
 
   const foreLeft = new THREE.Mesh(forewingGeo, wingMat);
   foreLeft.position.set(-0.14, 0.23, 0.13);
   foreLeft.rotation.x = -Math.PI / 2;
   foreLeft.rotation.z = Math.PI - 0.25;
-  foreLeft.add(new THREE.Mesh(costalVeinGeoF, chitinDark));
+  foreLeft.add(new THREE.Mesh(forewingRibsGeoL, chitinDark));
   body.add(foreLeft);
 
-  const foreRight = new THREE.Mesh(forewingGeo, wingMat);
+  const foreRight = new THREE.Mesh(forewingGeoR, wingMat);
   foreRight.position.set(0.14, 0.23, 0.13);
   foreRight.rotation.x = -Math.PI / 2;
   foreRight.rotation.z = 0.25;
-  foreRight.add(new THREE.Mesh(costalVeinGeoF, chitinDark));
+  foreRight.add(new THREE.Mesh(forewingRibsGeoR, chitinDark));
   body.add(foreRight);
 
   const hindLeft = new THREE.Mesh(hindwingGeo, wingMat);
@@ -3068,7 +3792,7 @@ export function createKhryazhSyakayaModel(
   hindLeft.rotation.z = Math.PI - 0.52;
   body.add(hindLeft);
 
-  const hindRight = new THREE.Mesh(hindwingGeo, wingMat);
+  const hindRight = new THREE.Mesh(hindwingGeoR, wingMat);
   hindRight.position.set(0.13, 0.2, -0.05);
   hindRight.rotation.x = -Math.PI / 2;
   hindRight.rotation.z = 0.52;
@@ -3127,7 +3851,11 @@ export function createKhryazhSyakayaModel(
         if (obj instanceof THREE.InstancedMesh) {
           obj.dispose();
         }
-        if (obj instanceof THREE.Mesh) {
+        if (
+          obj instanceof THREE.Mesh ||
+          obj instanceof THREE.LineSegments ||
+          obj instanceof THREE.Points
+        ) {
           if (obj.geometry && !disposedGeos.has(obj.geometry)) {
             disposedGeos.add(obj.geometry);
             obj.geometry.dispose();
@@ -3199,7 +3927,7 @@ export function createFlyResourcePool(
       color: bodyColors[sp],
       map: textures.flyScaleMap,
       normalMap: textures.flyScaleNormal,
-      normalScale: new THREE.Vector2(1.12, 1.12),
+      normalScale: new THREE.Vector2(0.52, 0.52),
       roughness: isShiny ? 0.14 : 0.3,
       metalness: isShiny ? 0.65 : 0.32,
       clearcoat: 0.94,
@@ -3211,7 +3939,7 @@ export function createFlyResourcePool(
     const bMat = new THREE.MeshPhysicalMaterial({
       color: sp === 'greenie' ? 0x224a38 : sp === 'false_fly' ? 0x1a0b24 : 0x24262e,
       normalMap: textures.flyScaleNormal,
-      normalScale: new THREE.Vector2(0.85, 0.85),
+      normalScale: new THREE.Vector2(0.48, 0.48),
       roughness: 0.34,
       metalness: 0.28,
       clearcoat: 0.82,
@@ -3242,7 +3970,7 @@ export function createFlyResourcePool(
     emissive: 0x820b0e,
     emissiveIntensity: 0.98,
     normalMap: textures.compoundEyeNormal,
-    normalScale: new THREE.Vector2(1.22, 1.22),
+    normalScale: new THREE.Vector2(0.62, 0.62),
     roughness: 0.06,
     metalness: 0.16,
     clearcoat: 1.0,
@@ -3273,13 +4001,26 @@ export function createFlyResourcePool(
     roughness: 0.4,
   });
   const darkLegMat = new THREE.MeshStandardMaterial({ color: 0x1a1d24, roughness: 0.5 });
+  const wingVeinMat = new THREE.MeshStandardMaterial({
+    color: 0x526b82,
+    emissive: 0x1e3850,
+    emissiveIntensity: 0.32,
+    roughness: 0.35,
+    metalness: 0.12,
+    transparent: true,
+    opacity: 0.82,
+  });
 
   const tearOrbMat = new THREE.MeshPhysicalMaterial({
-    color: 0xd6f0ff,
-    emissive: 0x6ab8ff,
-    emissiveIntensity: 1.55,
+    color: 0xbce6ff,
+    emissive: 0x56b2ff,
+    emissiveIntensity: 1.15,
     roughness: 0.06,
+    metalness: 0.08,
     clearcoat: 1.0,
+    iridescence: 0.88,
+    transparent: true,
+    opacity: 0.88,
   });
 
   const silkWrapMat = new THREE.MeshPhysicalMaterial({
@@ -3303,16 +4044,349 @@ export function createFlyResourcePool(
     depthWrite: false,
   });
 
-  sharedMats.push(eyeMat, wingMat, haltereMat, darkLegMat, tearOrbMat, silkWrapMat, shadowDiscMat);
+  sharedMats.push(
+    eyeMat,
+    wingMat,
+    haltereMat,
+    darkLegMat,
+    wingVeinMat,
+    tearOrbMat,
+    silkWrapMat,
+    shadowDiscMat,
+  );
 
   const unitSphereGeo = new THREE.SphereGeometry(1, 12, 10);
   const unitSphericalTorusGeo = new THREE.TorusGeometry(1, 0.32, 6, 12);
   const unitCylinderGeo = new THREE.CylinderGeometry(0.85, 1, 1, 6);
-  const wingGeo = createCamberedWingGeo(0.48, 0.25, 4, 2);
+
+  // Sculpted Dipteran Mesothorax w/ dorsal scutum dome, humeral shoulders & mesopleural flanks
+  const thoraxGeo = new THREE.SphereGeometry(1, 18, 14);
+  const thPos = thoraxGeo.attributes.position;
+  for (let i = 0; i < thPos.count; i++) {
+    let x = thPos.getX(i);
+    let y = thPos.getY(i);
+    let z = thPos.getZ(i);
+    const frontTaper = z > 0 ? 1.0 - Math.pow(z, 1.5) * 0.14 : 1.0 - Math.pow(-z, 1.4) * 0.24;
+    x *= 0.94 * frontTaper;
+    z *= 1.16;
+    y *= 0.94;
+    if (y > 0.18) y += Math.cos(x * 1.6) * Math.cos(z * 1.4) * 0.12;
+    if (Math.abs(x) > 0.42 && y < 0.25 && y > -0.45) {
+      x += Math.sign(x) * Math.sin(z * 5.2) * 0.045;
+    }
+    thPos.setXYZ(i, x, y, z);
+  }
+  thoraxGeo.computeVertexNormals();
+  thoraxGeo.computeTangents();
+
+  // Beveled Sculpted Dorsal Scutellum Shield
+  const scutShape = new THREE.Shape();
+  scutShape.moveTo(0, -0.78);
+  scutShape.quadraticCurveTo(0.95, -0.25, 0.88, 0.55);
+  scutShape.quadraticCurveTo(0, 0.85, -0.88, 0.55);
+  scutShape.quadraticCurveTo(-0.95, -0.25, 0, -0.78);
+  const scutellumGeo = new THREE.ExtrudeGeometry(scutShape, {
+    depth: 0.42,
+    bevelEnabled: true,
+    bevelThickness: 0.16,
+    bevelSize: 0.14,
+    bevelSegments: 2,
+  });
+  scutellumGeo.center();
+  scutellumGeo.rotateX(Math.PI / 2);
+  scutellumGeo.computeVertexNormals();
+
+  // Pronotum Cervical Collar Arch
+  const pronotumCollarGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.58, -0.34),
+      new THREE.Vector2(0.95, -0.14),
+      new THREE.Vector2(1.04, 0.0),
+      new THREE.Vector2(0.92, 0.18),
+      new THREE.Vector2(0.56, 0.34),
+    ],
+    14,
+  );
+  pronotumCollarGeo.rotateX(Math.PI / 2);
+  pronotumCollarGeo.computeVertexNormals();
+
+  // Ribbed Sculpted Dipteran Abdomen Tergite Shell (normalized radius ~1)
+  const abdSegGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.68, -0.82),
+      new THREE.Vector2(0.96, -0.42),
+      new THREE.Vector2(1.04, 0.0),
+      new THREE.Vector2(0.97, 0.44),
+      new THREE.Vector2(0.74, 0.78),
+      new THREE.Vector2(0.62, 0.84),
+    ],
+    16,
+  );
+  abdSegGeo.rotateX(Math.PI / 2);
+  abdSegGeo.computeVertexNormals();
+  abdSegGeo.computeTangents();
+
+  // Inter-segmental Chitin Band Ring
+  const abdBandGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.86, -0.22),
+      new THREE.Vector2(1.02, 0.0),
+      new THREE.Vector2(0.86, 0.22),
+    ],
+    14,
+  );
+  abdBandGeo.rotateX(Math.PI / 2);
+  abdBandGeo.computeVertexNormals();
+
+  // Flared Petiole Waist
+  const waistPedicelGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(1.0, -0.5),
+      new THREE.Vector2(0.66, 0.0),
+      new THREE.Vector2(1.06, 0.5),
+    ],
+    10,
+  );
+  waistPedicelGeo.rotateX(Math.PI / 2);
+  waistPedicelGeo.computeVertexNormals();
+
+  // Dipteran Head Capsule w/ Flat Occiput & Facial Keel
+  const headGeo = new THREE.SphereGeometry(1, 14, 12);
+  const hPos = headGeo.attributes.position;
+  for (let i = 0; i < hPos.count; i++) {
+    let x = hPos.getX(i);
+    let y = hPos.getY(i);
+    let z = hPos.getZ(i);
+    if (z < 0) z *= 0.65;
+    if (y < 0) x *= 1.0 - (-y) * 0.24;
+    hPos.setXYZ(i, x, y * 0.96, z * 0.86);
+  }
+  headGeo.computeVertexNormals();
+
+  // Kidney-Wrap Compound Eye Shell
+  const eyeGeo = new THREE.SphereGeometry(1, 14, 12);
+  const ePos = eyeGeo.attributes.position;
+  for (let i = 0; i < ePos.count; i++) {
+    let x = ePos.getX(i);
+    let y = ePos.getY(i);
+    const z = ePos.getZ(i);
+    x *= y < -0.2 ? 0.88 : 1.0;
+    y *= 1.14;
+    ePos.setXYZ(i, x, y, z * 0.96);
+  }
+  eyeGeo.computeVertexNormals();
+  eyeGeo.computeTangents();
+
+  // Curved Aristate Antenna + Plumose Arista (bilateral positive-winding tubes)
+  const makeAntennaGeo = (s: -1 | 1) =>
+    createTaperedCurveTubeGeo(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(s * 0.008, 0.012, 0.022),
+        new THREE.Vector3(s * 0.014, -0.006, 0.042),
+      ]),
+      6,
+      0.0068,
+      0.0038,
+      6,
+    );
+  const antennaGeoL = makeAntennaGeo(-1);
+  const antennaGeoR = makeAntennaGeo(1);
+  const makeAristaGeo = (s: -1 | 1) =>
+    createTaperedCurveTubeGeo(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(s * 0.012, 0.004, 0.032),
+        new THREE.Vector3(s * 0.024, 0.022, 0.048),
+        new THREE.Vector3(s * 0.032, 0.032, 0.068),
+      ]),
+      6,
+      0.0026,
+      0.0009,
+      5,
+    );
+  const aristaGeoL = makeAristaGeo(-1);
+  const aristaGeoR = makeAristaGeo(1);
+
+  // Articulated Elbowed Dipteran Proboscis + Bi-Lobed Grooved Labellum
+  const proboscisGeo = createTaperedCurveTubeGeo(
+    new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(0, -0.028, 0.018),
+      new THREE.Vector3(0, -0.062, 0.034),
+    ]),
+    7,
+    0.0095,
+    0.0068,
+    6,
+  );
+  const labellumGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.003, -0.009),
+      new THREE.Vector2(0.015, -0.004),
+      new THREE.Vector2(0.017, 0.003),
+      new THREE.Vector2(0.009, 0.009),
+      new THREE.Vector2(0.001, 0.011),
+    ],
+    12,
+  );
+  labellumGeo.scale(1.18, 0.85, 1.24);
+  labellumGeo.computeVertexNormals();
+
+  // Stalked Haltere Balancing Club (pedicel + capitellum knob)
+  const haltereGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.003, 0.0),
+      new THREE.Vector2(0.0028, 0.022),
+      new THREE.Vector2(0.012, 0.034),
+      new THREE.Vector2(0.014, 0.045),
+      new THREE.Vector2(0.003, 0.054),
+    ],
+    10,
+  );
+  haltereGeo.computeVertexNormals();
+
+  // Bent Multi-Segment Dipteran Legs (bilateral positive winding: coxa -> knee -> curved tibia -> tarsus)
+  const makeLegGeo = (s: -1 | 1) =>
+    createTaperedCurveTubeGeo(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(s * 0.036, 0.014, 0.004),
+        new THREE.Vector3(s * 0.062, -0.052, -0.012),
+        new THREE.Vector3(s * 0.088, -0.108, -0.022),
+      ]),
+      9,
+      0.0072,
+      0.0025,
+      5,
+    );
+  const legGeoL = makeLegGeo(-1);
+  const legGeoR = makeLegGeo(1);
+
+  // Branching Costal + Radial Wing Venation Struts aligned inside 0.48x0.25 wingGeo silhouette
+  const makeFlyWingVeinGeo = (ySign: 1 | -1) => {
+    const costalTube = createTaperedCurveTubeGeo(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.024, ySign * -0.004, 0.008),
+        new THREE.Vector3(0.22, ySign * 0.062, 0.022),
+        new THREE.Vector3(0.435, ySign * 0.02, 0.009),
+      ]),
+      8,
+      0.0025,
+      0.001,
+      5,
+    );
+    const radialTube = createTaperedCurveTubeGeo(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.03, ySign * -0.004, 0.008),
+        new THREE.Vector3(0.23, ySign * 0.024, 0.022),
+        new THREE.Vector3(0.42, ySign * 0.008, 0.009),
+      ]),
+      7,
+      0.0019,
+      0.0008,
+      5,
+    );
+    const discoidalTube = createTaperedCurveTubeGeo(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.036, ySign * -0.006, 0.008),
+        new THREE.Vector3(0.21, ySign * -0.015, 0.02),
+        new THREE.Vector3(0.36, ySign * -0.02, 0.01),
+      ]),
+      6,
+      0.0016,
+      0.0007,
+      5,
+    );
+    const merged = bakeAndMergeParts([
+      { geo: costalTube },
+      { geo: radialTube },
+      { geo: discoidalTube },
+    ]);
+    costalTube.dispose();
+    radialTube.dispose();
+    discoidalTube.dispose();
+    return merged;
+  };
+  const wingVeinGeoL = makeFlyWingVeinGeo(1);
+  const wingVeinGeoR = makeFlyWingVeinGeo(-1);
+
+  // Sculpted Tear-Crystal Dewdrop Geometry for Tearbearer Species
+  const tearOrbGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.002, -0.044),
+      new THREE.Vector2(0.032, -0.026),
+      new THREE.Vector2(0.044, -0.004),
+      new THREE.Vector2(0.035, 0.024),
+      new THREE.Vector2(0.016, 0.048),
+      new THREE.Vector2(0.002, 0.064),
+    ],
+    14,
+  );
+  tearOrbGeo.computeVertexNormals();
+
+  // Woven Helical Silk Cocoon Mesh (replaces wireframe sphere when trapped)
+  const silkLoopParts: BakePart[] = [];
+  const tempSilkTubes: THREE.BufferGeometry[] = [];
+  for (let loopIdx = 0; loopIdx < 5; loopIdx++) {
+    const phi = (loopIdx / 5) * Math.PI;
+    const pts: THREE.Vector3[] = [];
+    for (let s = 0; s <= 12; s++) {
+      const th = (s / 12) * Math.PI * 2;
+      pts.push(
+        new THREE.Vector3(
+          Math.cos(th) * 0.155,
+          Math.sin(th) * 0.135,
+          Math.sin(th * 2 + phi) * 0.215,
+        ),
+      );
+    }
+    const loopTube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 18, 0.0055, 4, true);
+    tempSilkTubes.push(loopTube);
+    silkLoopParts.push({ geo: loopTube, rot: [0, phi * 0.7, phi * 0.4] });
+  }
+  const silkWrapGeo = bakeAndMergeParts(silkLoopParts);
+  tempSilkTubes.forEach((g) => g.dispose());
+
+  // Sculpted Thoracic Macrochaeta Bristle Cone (instanced across mesonotum & scutellum)
+  const bristleGeo = new THREE.ConeGeometry(0.0036, 0.032, 4);
+  bristleGeo.translate(0, 0.016, 0);
+
+  const wingGeo = createCamberedWingGeo(0.48, 0.25, 6, 3);
+  const wingGeoR = createMirroredRightWingGeo(wingGeo);
   const blurGeo = new THREE.PlaneGeometry(0.52, 0.34);
   blurGeo.translate(0.26, 0, 0);
   const shadowDiscGeo = new THREE.CircleGeometry(0.24, 14);
-  sharedGeos.push(unitSphereGeo, unitSphericalTorusGeo, unitCylinderGeo, wingGeo, blurGeo, shadowDiscGeo);
+  sharedGeos.push(
+    unitSphereGeo,
+    unitSphericalTorusGeo,
+    unitCylinderGeo,
+    thoraxGeo,
+    scutellumGeo,
+    pronotumCollarGeo,
+    abdSegGeo,
+    abdBandGeo,
+    waistPedicelGeo,
+    headGeo,
+    eyeGeo,
+    antennaGeoL,
+    antennaGeoR,
+    aristaGeoL,
+    aristaGeoR,
+    proboscisGeo,
+    labellumGeo,
+    haltereGeo,
+    legGeoL,
+    legGeoR,
+    wingVeinGeoL,
+    wingVeinGeoR,
+    tearOrbGeo,
+    silkWrapGeo,
+    bristleGeo,
+    wingGeo,
+    wingGeoR,
+    blurGeo,
+    shadowDiscGeo,
+  );
 
   return {
     sharedGeos,
@@ -3324,13 +4398,37 @@ export function createFlyResourcePool(
     wingMat,
     haltereMat,
     darkLegMat,
+    wingVeinMat,
     tearOrbMat,
     silkWrapMat,
     shadowDiscMat,
     unitSphereGeo,
     unitSphericalTorusGeo,
     unitCylinderGeo,
+    thoraxGeo,
+    scutellumGeo,
+    pronotumCollarGeo,
+    abdSegGeo,
+    abdBandGeo,
+    waistPedicelGeo,
+    headGeo,
+    eyeGeo,
+    antennaGeoL,
+    antennaGeoR,
+    aristaGeoL,
+    aristaGeoR,
+    proboscisGeo,
+    labellumGeo,
+    haltereGeo,
+    legGeoL,
+    legGeoR,
+    wingVeinGeoL,
+    wingVeinGeoR,
+    tearOrbGeo,
+    silkWrapGeo,
+    bristleGeo,
     wingGeo,
+    wingGeoR,
     blurGeo,
     shadowDiscGeo,
     dispose: () => {
@@ -3758,7 +4856,7 @@ export function createSilkEchoModel(textures: ProceduralTextureSet): SilkEchoRig
 }
 
 /**
- * Redrawn Maximally Realistic Animated Fly Models for the 4 Species (pooled zero-alloc when pool provided)
+ * Rebuilt Sculpted Animated Fly Models for all 12 Species (pooled zero-alloc when pool provided)
  */
 export function createFlyModel(
   species: FlySpecies,
@@ -3770,8 +4868,24 @@ export function createFlyModel(
   const body = new THREE.Group();
   root.add(body);
 
+  const isStout = species === 'fatbelly' || species === 'wax_borer' || species === 'storm_beetle';
+  const isSlender = species === 'nimble' || species === 'mist_gnat' || species === 'moon_midge';
   const scaleMod =
-    species === 'fatbelly' ? 1.32 : species === 'nimble' ? 0.86 : 1.05;
+    species === 'fatbelly'
+      ? 1.32
+      : species === 'storm_beetle'
+        ? 1.24
+        : species === 'amber_drone'
+          ? 1.18
+          : species === 'nimble' || species === 'mist_gnat'
+            ? 0.86
+            : 1.05;
+  const wingSpanScale =
+    species === 'dew_moth' || species === 'moon_midge'
+      ? 1.24
+      : species === 'wind_skipper'
+        ? 1.16
+        : 1.0;
 
   const carapaceMat = res.carapaceBySpecies[species];
   const bandMat = res.bandBySpecies[species];
@@ -3779,137 +4893,192 @@ export function createFlyModel(
   const wingMat = res.wingMat;
   const blurMat = res.blurBySpecies[species];
 
-  // Segmented Abdomen (3 overlapping tergite segments)
+  // 1. Segmented Sculpted Lathe Abdomen (3 overlapping tergites + beveled intersegmental bands)
   const abdGroup = new THREE.Group();
   abdGroup.position.set(0, 0, -0.065 * scaleMod);
   body.add(abdGroup);
 
   const abdSegments = [
-    { z: -0.02, r: 0.088, sx: species === 'fatbelly' ? 1.24 : 0.94, sy: 0.86, sz: 0.78, dark: true },
-    { z: -0.078, r: 0.104, sx: species === 'fatbelly' ? 1.32 : 0.96, sy: 0.9, sz: 0.82, dark: false },
-    { z: -0.142, r: 0.084, sx: species === 'fatbelly' ? 1.18 : 0.84, sy: 0.82, sz: 0.85, dark: true },
+    {
+      z: -0.02,
+      r: 0.088,
+      sx: isStout ? 1.24 : isSlender ? 0.82 : 0.94,
+      sy: 0.88,
+      sz: 0.82,
+      dark: true,
+    },
+    {
+      z: -0.078,
+      r: 0.104,
+      sx: isStout ? 1.32 : isSlender ? 0.84 : 0.96,
+      sy: 0.92,
+      sz: 0.86,
+      dark: false,
+    },
+    {
+      z: -0.142,
+      r: 0.084,
+      sx: isStout ? 1.18 : isSlender ? 0.74 : 0.84,
+      sy: 0.82,
+      sz: 0.88,
+      dark: true,
+    },
   ];
-  abdSegments.forEach((seg) => {
+  abdSegments.forEach((seg, idx) => {
     const m = new THREE.Mesh(
-      res.unitSphereGeo,
+      res.abdSegGeo,
       seg.dark ? bandMat : carapaceMat,
     );
     const rr = seg.r * scaleMod;
     m.scale.set(rr * seg.sx, rr * seg.sy, rr * seg.sz);
     m.position.set(0, -0.005 * scaleMod, seg.z * scaleMod);
     abdGroup.add(m);
+
+    if (idx < 2) {
+      const bandRing = new THREE.Mesh(res.abdBandGeo, res.darkLegMat);
+      bandRing.scale.set(rr * seg.sx * 0.94, rr * seg.sy * 0.92, rr * 0.45);
+      bandRing.position.set(0, -0.005 * scaleMod, (seg.z - 0.028) * scaleMod);
+      abdGroup.add(bandRing);
+    }
   });
 
-  // Narrow waist petiole joining thorax & abdomen
-  const waist = new THREE.Mesh(res.unitCylinderGeo, bandMat);
-  waist.scale.set(0.036 * scaleMod, 0.05 * scaleMod, 0.036 * scaleMod);
-  waist.rotation.x = Math.PI / 2;
+  // Narrow Flared Petiole Waist
+  const waist = new THREE.Mesh(res.waistPedicelGeo, bandMat);
+  waist.scale.set(0.038 * scaleMod, 0.034 * scaleMod, 0.052 * scaleMod);
   waist.position.set(0, 0.006 * scaleMod, -0.02 * scaleMod);
   body.add(waist);
 
-  // Segmented Thorax (Pronotum collar + Mesothorax + Scutellum plate)
-  const thorax = new THREE.Mesh(res.unitSphereGeo, carapaceMat);
-  thorax.scale.set(0.084 * scaleMod * 0.95, 0.084 * scaleMod * 0.94, 0.084 * scaleMod * 1.14);
+  // 2. Sculpted Dipteran Mesothorax + Cervical Pronotum Collar + Beveled Scutellum Shield
+  const thorax = new THREE.Mesh(res.thoraxGeo, carapaceMat);
+  thorax.scale.set(0.086 * scaleMod, 0.084 * scaleMod, 0.086 * scaleMod);
   thorax.position.set(0, 0.015, 0.055 * scaleMod);
   body.add(thorax);
 
-  const pronotumCollar = new THREE.Mesh(res.unitSphericalTorusGeo, bandMat);
-  pronotumCollar.position.set(0, 0.022 * scaleMod, 0.11 * scaleMod);
-  pronotumCollar.scale.set(0.056 * scaleMod, 0.056 * scaleMod * 0.9, 0.056 * scaleMod * 0.7);
+  const pronotumCollar = new THREE.Mesh(res.pronotumCollarGeo, bandMat);
+  pronotumCollar.position.set(0, 0.022 * scaleMod, 0.112 * scaleMod);
+  pronotumCollar.scale.set(0.062 * scaleMod, 0.056 * scaleMod, 0.044 * scaleMod);
   body.add(pronotumCollar);
 
-  const scutellum = new THREE.Mesh(res.unitSphereGeo, bandMat);
-  scutellum.scale.set(0.054 * scaleMod * 0.92, 0.054 * scaleMod * 0.58, 0.054 * scaleMod * 0.9);
-  scutellum.position.set(0, 0.058 * scaleMod, 0.015 * scaleMod);
+  const scutellum = new THREE.Mesh(
+    res.scutellumGeo,
+    species === 'storm_beetle' ? carapaceMat : bandMat,
+  );
+  const scutScale = species === 'storm_beetle' ? 0.072 * scaleMod : 0.052 * scaleMod;
+  scutellum.scale.set(scutScale, scutScale * 0.72, scutScale * (species === 'storm_beetle' ? 1.45 : 1.05));
+  scutellum.position.set(0, 0.062 * scaleMod, 0.012 * scaleMod);
   body.add(scutellum);
 
+  // Instanced Thoracic Macrochaeta Bristles (20 bristles, 1 draw-call)
+  const bristleCount = 20;
+  const flyBristleInst = new THREE.InstancedMesh(res.bristleGeo, res.darkLegMat, bristleCount);
+  const fbDummy = new THREE.Object3D();
+  for (let bi = 0; bi < bristleCount; bi++) {
+    const row = Math.floor(bi / 4);
+    const col = (bi % 4) - 1.5;
+    const bx = col * 0.024 * scaleMod;
+    const bz = (0.1 - row * 0.026) * scaleMod;
+    const by = (0.082 - Math.abs(col) * 0.012 - (row === 4 ? 0.014 : 0)) * scaleMod;
+    fbDummy.position.set(bx, by, bz);
+    fbDummy.rotation.set(-0.55 - row * 0.08, 0, -col * 0.22);
+    const bSc = (row >= 3 ? 1.25 : 0.92) * scaleMod;
+    fbDummy.scale.setScalar(bSc);
+    fbDummy.updateMatrix();
+    flyBristleInst.setMatrixAt(bi, fbDummy.matrix);
+  }
+  flyBristleInst.computeBoundingSphere();
+  body.add(flyBristleInst);
+
+  // 3. Sculpted Head Capsule, Faceted Compound Eyes, Aristate Antennae & Elbowed Proboscis + Labellum
   const headGroup = new THREE.Group();
   headGroup.position.set(0, 0.015, 0.152 * scaleMod);
   body.add(headGroup);
 
-  const headCenter = new THREE.Mesh(res.unitSphereGeo, carapaceMat);
-  headCenter.scale.setScalar(0.048 * scaleMod);
+  const headCenter = new THREE.Mesh(res.headGeo, carapaceMat);
+  headCenter.scale.setScalar(0.05 * scaleMod);
   headGroup.add(headCenter);
 
   for (const s of [-1, 1] as const) {
-    const ce = new THREE.Mesh(res.unitSphereGeo, eyeMat);
-    ce.scale.set(0.048 * scaleMod * 0.85, 0.048 * scaleMod * 1.12, 0.048 * scaleMod * 0.95);
-    ce.position.set(s * 0.036 * scaleMod, 0.007, 0.003 * scaleMod);
+    const ce = new THREE.Mesh(res.eyeGeo, eyeMat);
+    ce.scale.set(0.044 * scaleMod, 0.048 * scaleMod, 0.046 * scaleMod);
+    ce.position.set(s * 0.036 * scaleMod, 0.008, 0.004 * scaleMod);
     headGroup.add(ce);
 
-    const ant = new THREE.Mesh(res.unitCylinderGeo, carapaceMat);
-    ant.scale.set(0.004, 0.045 * scaleMod, 0.004);
-    ant.position.set(s * 0.014 * scaleMod, 0.01, 0.043 * scaleMod);
-    ant.rotation.x = 0.85;
-    ant.rotation.z = -s * 0.35;
+    const ant = new THREE.Mesh(s < 0 ? res.antennaGeoL : res.antennaGeoR, carapaceMat);
+    ant.scale.setScalar(scaleMod);
+    ant.position.set(s * 0.01 * scaleMod, 0.012 * scaleMod, 0.034 * scaleMod);
     headGroup.add(ant);
 
-    // Plumose antennal arista filament
-    const arista = new THREE.Mesh(res.unitCylinderGeo, bandMat);
-    arista.scale.set(0.0022, 0.028 * scaleMod, 0.0022);
-    arista.position.set(s * 0.021 * scaleMod, 0.021, 0.062 * scaleMod);
-    arista.rotation.x = 1.2;
-    arista.rotation.z = -s * 0.52;
+    const arista = new THREE.Mesh(s < 0 ? res.aristaGeoL : res.aristaGeoR, bandMat);
+    const arScale = scaleMod * (species === 'dew_moth' ? 1.45 : 1.0);
+    arista.scale.set(arScale, arScale, scaleMod);
+    arista.position.set(s * 0.01 * scaleMod, 0.012 * scaleMod, 0.034 * scaleMod);
     headGroup.add(arista);
   }
 
-  const proboscis = new THREE.Mesh(res.unitCylinderGeo, carapaceMat);
-  proboscis.scale.set(0.008, 0.07 * scaleMod, 0.008);
-  proboscis.position.set(0, -0.045 * scaleMod, 0.023 * scaleMod);
-  proboscis.rotation.x = 0.55;
+  const proboscis = new THREE.Mesh(res.proboscisGeo, carapaceMat);
+  proboscis.scale.setScalar(scaleMod);
+  proboscis.position.set(0, -0.022 * scaleMod, 0.018 * scaleMod);
   headGroup.add(proboscis);
 
-  // Spongy apical labellum pad
-  const labellum = new THREE.Mesh(res.unitSphereGeo, bandMat);
-  labellum.scale.set(0.015 * scaleMod, 0.01 * scaleMod, 0.016 * scaleMod);
-  labellum.position.set(0, -0.073 * scaleMod, 0.044 * scaleMod);
-  headGroup.add(labellum);
+  const labellum = new THREE.Mesh(res.labellumGeo, bandMat);
+  labellum.position.set(0, -0.062, 0.034);
+  proboscis.add(labellum);
 
-  const halLeft = new THREE.Mesh(res.unitSphereGeo, res.haltereMat);
-  halLeft.scale.setScalar(0.016 * scaleMod);
-  halLeft.position.set(-0.07 * scaleMod, 0.04, 0.0);
+  // 4. Stalked Club Halteres (authentic dipteran gyroscopic balancers)
+  const halLeft = new THREE.Mesh(res.haltereGeo, res.haltereMat);
+  halLeft.scale.setScalar(scaleMod);
+  halLeft.position.set(-0.064 * scaleMod, 0.036 * scaleMod, -0.006 * scaleMod);
+  halLeft.rotation.z = 0.85;
+  halLeft.rotation.x = -0.35;
   body.add(halLeft);
-  const halRight = new THREE.Mesh(res.unitSphereGeo, res.haltereMat);
-  halRight.scale.setScalar(0.016 * scaleMod);
-  halRight.position.set(0.07 * scaleMod, 0.04, 0.0);
+
+  const halRight = new THREE.Mesh(res.haltereGeo, res.haltereMat);
+  halRight.scale.setScalar(scaleMod);
+  halRight.position.set(0.064 * scaleMod, 0.036 * scaleMod, -0.006 * scaleMod);
+  halRight.rotation.z = -0.85;
+  halRight.rotation.x = -0.35;
   body.add(halRight);
 
+  // 5. Bent Multi-Segment Articulated Legs
   const legsGroup = new THREE.Group();
   for (let i = 0; i < 3; i++) {
+    const legStretch = i === 2 ? 1.18 : i === 0 && species === 'false_fly' ? 1.24 : 1.0;
     for (const s of [-1, 1] as const) {
-      const fl = new THREE.Mesh(res.unitCylinderGeo, res.darkLegMat);
-      fl.scale.set(0.006, 0.12 * scaleMod, 0.006);
-      fl.position.set(s * 0.055 * scaleMod, -0.065 * scaleMod, (0.08 - i * 0.06) * scaleMod);
-      fl.rotation.z = s * 0.48;
-      fl.rotation.x = -0.35;
+      const fl = new THREE.Mesh(s < 0 ? res.legGeoL : res.legGeoR, res.darkLegMat);
+      fl.scale.setScalar(scaleMod * legStretch);
+      fl.position.set(s * 0.044 * scaleMod, -0.024 * scaleMod, (0.075 - i * 0.055) * scaleMod);
+      fl.rotation.y = s * (0.42 - i * 0.45);
       legsGroup.add(fl);
     }
   }
   body.add(legsGroup);
 
+  // 6. Cambered Hyaline Wings w/ Symmetric Leading Venation Frame & Flight Motion Blur Fans
   const leftWing = new THREE.Mesh(res.wingGeo, wingMat);
-  leftWing.scale.setScalar(scaleMod);
+  leftWing.scale.set(scaleMod * wingSpanScale, scaleMod * wingSpanScale, scaleMod);
   leftWing.position.set(-0.05 * scaleMod, 0.078 * scaleMod, 0.045 * scaleMod);
   leftWing.rotation.x = -Math.PI / 2;
   leftWing.rotation.z = Math.PI - 0.34;
+  leftWing.add(new THREE.Mesh(res.wingVeinGeoL, res.wingVeinMat));
   body.add(leftWing);
 
-  const rightWing = new THREE.Mesh(res.wingGeo, wingMat);
-  rightWing.scale.setScalar(scaleMod);
+  const rightWing = new THREE.Mesh(res.wingGeoR, wingMat);
+  rightWing.scale.set(scaleMod * wingSpanScale, scaleMod * wingSpanScale, scaleMod);
   rightWing.position.set(0.05 * scaleMod, 0.078 * scaleMod, 0.045 * scaleMod);
   rightWing.rotation.x = -Math.PI / 2;
   rightWing.rotation.z = 0.34;
+  rightWing.add(new THREE.Mesh(res.wingVeinGeoR, res.wingVeinMat));
   body.add(rightWing);
 
   const blurLeft = new THREE.Mesh(res.blurGeo, blurMat);
-  blurLeft.scale.setScalar(scaleMod);
+  blurLeft.scale.setScalar(scaleMod * wingSpanScale);
   blurLeft.position.set(-0.04 * scaleMod, 0.084 * scaleMod, 0.04 * scaleMod);
   blurLeft.rotation.x = -Math.PI / 2;
   blurLeft.rotation.z = Math.PI - 0.38;
   body.add(blurLeft);
 
   const blurRight = new THREE.Mesh(res.blurGeo, blurMat);
-  blurRight.scale.setScalar(scaleMod);
+  blurRight.scale.setScalar(scaleMod * wingSpanScale);
   blurRight.position.set(0.04 * scaleMod, 0.084 * scaleMod, 0.04 * scaleMod);
   blurRight.rotation.x = -Math.PI / 2;
   blurRight.rotation.z = 0.38;
@@ -3917,14 +5086,13 @@ export function createFlyModel(
 
   let tearOrb: THREE.Mesh | undefined;
   if (species === 'tearbearer') {
-    tearOrb = new THREE.Mesh(res.unitSphereGeo, res.tearOrbMat);
-    tearOrb.scale.setScalar(0.082);
-    tearOrb.position.set(0, 0.145, -0.07);
+    tearOrb = new THREE.Mesh(res.tearOrbGeo, res.tearOrbMat);
+    tearOrb.position.set(0, 0.118, -0.058);
     body.add(tearOrb);
   }
 
-  const silkWrapMesh = new THREE.Mesh(res.unitSphereGeo, res.silkWrapMat);
-  silkWrapMesh.scale.set(0.155 * scaleMod * 1.05, 0.155 * scaleMod * 0.92, 0.155 * scaleMod * 1.55);
+  const silkWrapMesh = new THREE.Mesh(res.silkWrapGeo, res.silkWrapMat);
+  silkWrapMesh.scale.setScalar(scaleMod);
   silkWrapMesh.position.set(0, 0.01, -0.04 * scaleMod);
   silkWrapMesh.visible = false;
   body.add(silkWrapMesh);
@@ -3946,6 +5114,9 @@ export function createFlyModel(
     silkWrapMesh,
     tearOrb,
     shadowDisc,
+    dispose: () => {
+      flyBristleInst.dispose();
+    },
   };
 }
 
@@ -4858,7 +6029,7 @@ export function createForestWorld(
     { id: 'rock_fg_left', x: -3.8, z: 4.6, sx: 1.15, sy: 0.82, sz: 1.0, rotY: 0.4, climbable: true, variant: 'A' },
     { id: 'rock_fg_right', x: 4.4, z: 4.2, sx: 1.05, sy: 0.72, sz: 0.92, rotY: 1.8, climbable: true, variant: 'B' },
     { id: 'rock_hollow_rim', x: -6.8, z: -4.5, sx: 1.25, sy: 0.95, sz: 1.1, rotY: 2.3, climbable: true, variant: 'C' },
-    { id: 'rock_nettle_flank', x: 5.9, z: 2.8, sx: 1.12, sy: 0.82, sz: 1.02, rotY: 0.9, climbable: true, variant: 'B' },
+    { id: 'rock_nettle_flank', x: 7.6, z: 3.6, sx: 1.05, sy: 0.78, sz: 0.96, rotY: 0.9, climbable: true, variant: 'B' },
     { id: 'rock_sw_slate', x: -5.6, z: 6.2, sx: 1.3, sy: 0.9, sz: 1.15, rotY: 3.1, climbable: true, variant: 'A' },
     { id: 'rock_rb_trail', x: 7.8, z: -9.2, sx: 1.35, sy: 0.95, sz: 1.2, rotY: 1.2, climbable: true, variant: 'C' },
     { id: 'rock_stump_tall', x: -14.2, z: -6.4, sx: 1.45, sy: 1.55, sz: 1.3, rotY: 0.6, climbable: false, variant: 'A' },
@@ -5494,6 +6665,193 @@ export function createForestWorld(
       zone: 'lunar_tear',
       realm: 'sky',
       isGreatAnchor: true,
+    },
+    // Expansion 1: Old Yard & Glass Greenhouse
+    {
+      id: 'gh_yard_gate',
+      label: 'Greenhouse Brass Gate',
+      position: { x: 0.0, y: groundHeightAt(0.0, 2.5, 'greenhouse') + 0.9, z: 2.5 },
+      zone: 'greenhouse_yard',
+      realm: 'greenhouse',
+    },
+    {
+      id: 'gh_prism_west',
+      label: 'Dew Prism West',
+      position: { x: -4.8, y: groundHeightAt(-4.8, -4.5, 'greenhouse') + 0.95, z: -4.5 },
+      zone: 'greenhouse_glass',
+      realm: 'greenhouse',
+    },
+    {
+      id: 'gh_prism_east',
+      label: 'Dew Prism East',
+      position: { x: 4.8, y: groundHeightAt(4.8, -4.5, 'greenhouse') + 0.95, z: -4.5 },
+      zone: 'greenhouse_glass',
+      realm: 'greenhouse',
+    },
+    {
+      id: 'gh_arch_center',
+      label: 'Glasshouse Brass Arch',
+      position: { x: 0.0, y: groundHeightAt(0.0, -7.8, 'greenhouse') + 1.05, z: -7.8 },
+      zone: 'greenhouse_glass',
+      realm: 'greenhouse',
+      isGrapplePoint: true,
+    },
+    {
+      id: 'gh_prism_apex',
+      label: 'Dew Prism Apex',
+      position: { x: 0.0, y: groundHeightAt(0.0, -12.4, 'greenhouse') + 1.2, z: -12.4 },
+      zone: 'greenhouse_glass',
+      realm: 'greenhouse',
+      isGreatAnchor: true,
+    },
+    // Expansion 2: Underhive Rebellion
+    {
+      id: 'uh_root_gate',
+      label: 'Mycelial Gate',
+      position: { x: 0.0, y: groundHeightAt(0.0, 3.2, 'underhive') + 0.9, z: 3.2 },
+      zone: 'underhive_roots',
+      realm: 'underhive',
+    },
+    {
+      id: 'uh_vent_a',
+      label: 'Hive Vent West',
+      position: { x: -6.2, y: groundHeightAt(-6.2, -1.8, 'underhive') + 0.95, z: -1.8 },
+      zone: 'underhive_roots',
+      realm: 'underhive',
+    },
+    {
+      id: 'uh_vent_b',
+      label: 'Hive Vent East',
+      position: { x: 6.2, y: groundHeightAt(6.2, -2.2, 'underhive') + 0.95, z: -2.2 },
+      zone: 'underhive_roots',
+      realm: 'underhive',
+    },
+    {
+      id: 'uh_vent_c',
+      label: 'Hive Vent Crown',
+      position: { x: 0.0, y: groundHeightAt(0.0, -6.8, 'underhive') + 1.25, z: -6.8 },
+      zone: 'underhive_roots',
+      realm: 'underhive',
+      isGrapplePoint: true,
+    },
+    {
+      id: 'uh_shrine',
+      label: 'Silken Pact Shrine',
+      position: { x: -4.4, y: groundHeightAt(-4.4, -10.4, 'underhive') + 0.95, z: -10.4 },
+      zone: 'underhive_throne',
+      realm: 'underhive',
+    },
+    {
+      id: 'uh_queen_altar',
+      label: 'Rebellion Throne Loom',
+      position: { x: 0.2, y: groundHeightAt(0.2, -13.6, 'underhive') + 1.05, z: -13.6 },
+      zone: 'underhive_throne',
+      realm: 'underhive',
+      isGreatAnchor: true,
+    },
+    // Expansion 3: Uspokh's Dreaming Hollow
+    {
+      id: 'mem_gate',
+      label: 'Dreaming Root Gate',
+      position: { x: 0.0, y: groundHeightAt(0.0, 3.0, 'memory') + 0.9, z: 3.0 },
+      zone: 'memory_sanctum',
+      realm: 'memory',
+    },
+    {
+      id: 'mem_wind',
+      label: 'Vortex Wind Pillar',
+      position: { x: -7.2, y: groundHeightAt(-7.2, -2.5, 'memory') + 0.95, z: -2.5 },
+      zone: 'memory_sanctum',
+      realm: 'memory',
+    },
+    {
+      id: 'mem_mirror',
+      label: 'Mirror-Water Pillar',
+      position: { x: 7.2, y: groundHeightAt(7.2, -2.5, 'memory') + 0.95, z: -2.5 },
+      zone: 'memory_sanctum',
+      realm: 'memory',
+    },
+    {
+      id: 'mem_violin',
+      label: 'Singing Violin Pillar',
+      position: { x: -5.4, y: groundHeightAt(-5.4, -10.8, 'memory') + 1.0, z: -10.8 },
+      zone: 'memory_sanctum',
+      realm: 'memory',
+    },
+    {
+      id: 'mem_air',
+      label: 'Airborne Decoy Pillar',
+      position: { x: 5.4, y: groundHeightAt(5.4, -10.8, 'memory') + 1.0, z: -10.8 },
+      zone: 'memory_sanctum',
+      realm: 'memory',
+    },
+    {
+      id: 'mem_core',
+      label: 'Mandala Heart',
+      position: { x: 0.0, y: groundHeightAt(0.0, -6.5, 'memory') + 1.15, z: -6.5 },
+      zone: 'memory_sanctum',
+      realm: 'memory',
+      isGreatAnchor: true,
+      isGrapplePoint: true,
+    },
+    // Expansion 4: White Comet & Winter Canopy
+    {
+      id: 'win_gate',
+      label: 'Frosted Birch Threshold',
+      position: { x: 0.0, y: groundHeightAt(0.0, 2.8, 'winter') + 0.9, z: 2.8 },
+      zone: 'winter_ridge',
+      realm: 'winter',
+    },
+    {
+      id: 'win_brazier_a',
+      label: 'West Amber Brazier',
+      position: { x: -6.8, y: groundHeightAt(-6.8, -1.8, 'winter') + 0.9, z: -1.8 },
+      zone: 'winter_ridge',
+      realm: 'winter',
+    },
+    {
+      id: 'win_brazier_b',
+      label: 'East Amber Brazier',
+      position: { x: 6.8, y: groundHeightAt(6.8, -2.4, 'winter') + 0.9, z: -2.4 },
+      zone: 'winter_ridge',
+      realm: 'winter',
+    },
+    {
+      id: 'win_brazier_c',
+      label: 'Hearth Amber Brazier',
+      position: { x: 0.0, y: groundHeightAt(0.0, -8.8, 'winter') + 0.95, z: -8.8 },
+      zone: 'winter_ridge',
+      realm: 'winter',
+      isGrapplePoint: true,
+    },
+    {
+      id: 'win_crown_n',
+      label: 'Crown Star · Sky',
+      position: { x: 0.0, y: groundHeightAt(0.0, -15.6, 'winter') + 1.05, z: -15.6 },
+      zone: 'winter_crown',
+      realm: 'winter',
+    },
+    {
+      id: 'win_crown_e',
+      label: 'Crown Star · Thicket',
+      position: { x: 4.8, y: groundHeightAt(4.8, -12.4, 'winter') + 1.05, z: -12.4 },
+      zone: 'winter_crown',
+      realm: 'winter',
+    },
+    {
+      id: 'win_crown_s',
+      label: 'Crown Star · Hollow',
+      position: { x: 0.0, y: groundHeightAt(0.0, -9.6, 'winter') + 1.05, z: -9.6 },
+      zone: 'winter_crown',
+      realm: 'winter',
+      isGreatAnchor: true,
+    },
+    {
+      id: 'win_crown_w',
+      label: 'Crown Star · Fields',
+      position: { x: -4.8, y: groundHeightAt(-4.8, -12.4, 'winter') + 1.05, z: -12.4 },
+      zone: 'winter_crown',
+      realm: 'winter',
     },
   ];
 
@@ -6332,7 +7690,9 @@ export function createForestWorld(
         'vec4 diffuseColor = vec4( diffuse, opacity * vStarTwinkle );',
       );
   };
-  scene.add(new THREE.Points(starGeo, starMat));
+  starMat.customProgramCacheKey = () => 'night_sky_stars_v1';
+  const starFieldPoints = new THREE.Points(starGeo, starMat);
+  scene.add(starFieldPoints);
 
   // Moon-Willow Overlook Silhouettes & Wind-Swaying Hanging Fronds
   const willowTrunkGeo = trackGeo(new THREE.CylinderGeometry(0.42, 0.78, 17, 9));
@@ -6467,30 +7827,149 @@ export function createForestWorld(
   if (moonBudGlowInst.instanceColor) moonBudGlowInst.instanceColor.needsUpdate = true;
   scene.add(moonBudCalyxInst, moonBudGlowInst);
 
-  // 15. Elder Uspokh's Root Caches (3 carved amber-notched root hollows)
-  const cacheBarkGeo = trackGeo(new THREE.CylinderGeometry(0.28, 0.36, 0.22, 8, 1, false));
+  // 15. Elder Uspokh's Root Caches (3 sculpted gnarled root-arch alcoves + faceted amber tear gems)
+  const rawCacheBowl = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.01, -0.09),
+      new THREE.Vector2(0.45, -0.09),
+      new THREE.Vector2(0.48, -0.04),
+      new THREE.Vector2(0.41, 0.025),
+      new THREE.Vector2(0.34, 0.055),
+      new THREE.Vector2(0.24, 0.018),
+      new THREE.Vector2(0.01, 0.01),
+    ],
+    14,
+  );
+  // Normalize flat bowl UVs planarly so bark grain flows linearly rather than pinching radially
+  const bowlUv = rawCacheBowl.attributes.uv;
+  const bowlPos = rawCacheBowl.attributes.position;
+  for (let i = 0; i < bowlPos.count; i++) {
+    bowlUv.setXY(i, bowlPos.getX(i) * 1.4 + 0.5, bowlPos.getZ(i) * 1.4 + 0.5);
+  }
+  const rawArchL = createTaperedCurveTubeGeo(
+    new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.46, -0.08, 0.06),
+      new THREE.Vector3(-0.38, 0.22, -0.03),
+      new THREE.Vector3(-0.22, 0.48, -0.05),
+      new THREE.Vector3(0.0, 0.54, 0.0),
+      new THREE.Vector3(0.18, 0.49, 0.05),
+    ]),
+    14,
+    0.095,
+    0.042,
+    8,
+  );
+  const rawArchR = createTaperedCurveTubeGeo(
+    new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.46, -0.08, -0.06),
+      new THREE.Vector3(0.37, 0.2, 0.04),
+      new THREE.Vector3(0.2, 0.46, 0.06),
+      new THREE.Vector3(0.0, 0.54, 0.0),
+      new THREE.Vector3(-0.16, 0.47, -0.04),
+    ]),
+    14,
+    0.092,
+    0.04,
+    8,
+  );
+  const rawButtressA = createTaperedCurveTubeGeo(
+    new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.1, -0.04, -0.4),
+      new THREE.Vector3(-0.08, 0.22, -0.26),
+      new THREE.Vector3(0.0, 0.48, -0.06),
+    ]),
+    10,
+    0.082,
+    0.038,
+    7,
+  );
+  const rawButtressB = createTaperedCurveTubeGeo(
+    new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.28, -0.06, 0.34),
+      new THREE.Vector3(0.36, 0.01, 0.16),
+      new THREE.Vector3(0.38, 0.14, 0.04),
+    ]),
+    8,
+    0.066,
+    0.035,
+    6,
+  );
+  const cacheShelfShape = new THREE.Shape();
+  cacheShelfShape.moveTo(0, -0.08);
+  cacheShelfShape.quadraticCurveTo(0.14, -0.07, 0.15, 0.0);
+  cacheShelfShape.quadraticCurveTo(0.14, 0.07, 0, 0.08);
+  cacheShelfShape.closePath();
+  const rawCacheShelf = new THREE.ExtrudeGeometry(cacheShelfShape, {
+    depth: 0.028,
+    bevelEnabled: true,
+    bevelThickness: 0.012,
+    bevelSize: 0.012,
+    bevelSegments: 2,
+  });
+  rawCacheShelf.rotateX(Math.PI / 2);
+
+  const cacheBarkGeo = trackGeo(
+    bakeAndMergeParts([
+      { geo: rawCacheBowl },
+      { geo: rawArchL },
+      { geo: rawArchR },
+      { geo: rawButtressA },
+      { geo: rawButtressB },
+      { geo: rawCacheShelf, pos: [-0.36, 0.19, 0.02], rot: [0.1, 0.25, -0.12] },
+      { geo: rawCacheShelf, pos: [0.34, 0.14, -0.04], rot: [-0.08, 2.9, 0.1], scale: [0.8, 0.8, 0.8] },
+    ]),
+  );
+  rawCacheBowl.dispose();
+  rawArchL.dispose();
+  rawArchR.dispose();
+  rawButtressA.dispose();
+  rawButtressB.dispose();
+  rawCacheShelf.dispose();
+
   const cacheBarkMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x5c4734,
-      map: textures.rottingLogMap,
+      color: 0x5c4632,
       normalMap: textures.rottingLogNormal,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: textures.chitinMicroScratchMap,
       roughness: 0.86,
       metalness: 0.04,
-      emissive: 0x2a1a08,
-      emissiveIntensity: 0.22,
+      emissive: 0x241608,
+      emissiveIntensity: 0.2,
     }),
   );
+  applyNocturnalFresnelShader(cacheBarkMat, 0x9bd1ac, 2.5, 0.28, 'root_cache_bark_fresnel');
   const rootCacheBarkInst = new THREE.InstancedMesh(cacheBarkGeo, cacheBarkMat, ROOT_CACHE_SPOTS.length);
   rootCacheBarkInst.castShadow = !isSoftwareGl;
   rootCacheBarkInst.receiveShadow = true;
 
-  const cacheAmberGeo = trackGeo(new THREE.DodecahedronGeometry(0.14, 0));
+  const rawAmberBody = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.0, -0.17),
+      new THREE.Vector2(0.072, -0.09),
+      new THREE.Vector2(0.118, -0.01),
+      new THREE.Vector2(0.11, 0.065),
+      new THREE.Vector2(0.058, 0.14),
+      new THREE.Vector2(0.0, 0.18),
+    ],
+    6,
+  );
+  const rawAmberCrown = new THREE.TorusGeometry(0.116, 0.018, 5, 6);
+  const cacheAmberGeo = trackGeo(
+    bakeAndMergeParts([
+      { geo: rawAmberBody },
+      { geo: rawAmberCrown, pos: [0, 0.015, 0], rot: [Math.PI / 2, 0, 0] },
+    ]),
+  );
+  rawAmberBody.dispose();
+  rawAmberCrown.dispose();
+
   const cacheAmberMat = trackMat(
     new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
-      roughness: 0.16,
+      roughness: 0.14,
       metalness: 0.08,
-      clearcoat: 0.95,
+      clearcoat: 0.96,
       clearcoatRoughness: 0.08,
       emissive: 0xffac42,
       emissiveIntensity: 1.05,
@@ -6507,9 +7986,9 @@ export function createForestWorld(
     dummy.updateMatrix();
     rootCacheBarkInst.setMatrixAt(idx, dummy.matrix);
 
-    dummy.position.set(spot.x, cy + 0.28, spot.z);
-    dummy.rotation.set(0.3, idx * 0.9, 0.2);
-    dummy.scale.set(0.95, 1.2, 0.95);
+    dummy.position.set(spot.x, cy + 0.29, spot.z);
+    dummy.rotation.set(0.28, idx * 0.9, 0.2);
+    dummy.scale.set(1.0, 1.0, 1.0);
     dummy.updateMatrix();
     rootCacheAmberInst.setMatrixAt(idx, dummy.matrix);
     rootCacheAmberInst.setColorAt(idx, new THREE.Color(0xffc966));
@@ -6572,6 +8051,21 @@ export function createForestWorld(
   if (mothCocoonCoreInst.instanceColor) mothCocoonCoreInst.instanceColor.needsUpdate = true;
   scene.add(mothCocoonShellInst, mothCocoonCoreInst);
 
+  const sharedPersistentObjects = new Set<THREE.Object3D>([
+    terrainManager.group,
+    anchorDewInst,
+    windStreaksInst,
+    moonMesh,
+    moonHalo,
+    moonBeamsGroup,
+    starFieldPoints,
+    pondWaterMesh,
+    pondMistInst,
+    pondRipplesInst,
+    pondFireflyLight,
+  ]);
+  const hollowOnlyVisuals = scene.children.filter((obj) => !sharedPersistentObjects.has(obj));
+
   // 16. Acts II-IV & Sky Realm Vistas (Fields Mill + Kosoy-Otrok, Dark Thicket + Uspokh, Wasp Fortress + Aranea + Khryap-Khryapovna, Sky Storm + Lunar Tear + 5 Zereshek)
   const fieldsGroup = new THREE.Group();
   fieldsGroup.visible = false;
@@ -6581,7 +8075,24 @@ export function createForestWorld(
   fortressGroup.visible = false;
   const skyGroup = new THREE.Group();
   skyGroup.visible = false;
-  scene.add(fieldsGroup, thicketGroup, fortressGroup, skyGroup);
+  const greenhouseGroup = new THREE.Group();
+  greenhouseGroup.visible = false;
+  const underhiveGroup = new THREE.Group();
+  underhiveGroup.visible = false;
+  const memoryGroup = new THREE.Group();
+  memoryGroup.visible = false;
+  const winterGroup = new THREE.Group();
+  winterGroup.visible = false;
+  scene.add(
+    fieldsGroup,
+    thicketGroup,
+    fortressGroup,
+    skyGroup,
+    greenhouseGroup,
+    underhiveGroup,
+    memoryGroup,
+    winterGroup,
+  );
 
   // Fields Vista: Old Windmill, Blades, Deep Ditch rim, Verzil Boot Shadows, 4 Field Shards, Mower Boss
   const millBaseMat = trackMat(
@@ -7566,17 +9077,139 @@ export function createForestWorld(
   livingUspokhRig.root.rotation.y = Math.PI * 0.82;
   thicketGroup.add(livingUspokhRig.root);
 
-  // Wasp Fortress Vista: Sentry Gate, Instanced Wax Columns, Wax Cocoon Altar + Aranea, Royal Wax Throne + Sculpted Queen Khryap-Khryapovna
+  // Wasp Fortress Vista: Sentry Gate, Sculpted Honeycomb Wax Columns, Wax Cocoon Altar + Aranea, Royal Wax Throne + Sculpted Queen Khryap-Khryapovna
   const waxMat = trackMat(
     new THREE.MeshPhysicalMaterial({
-      color: 0xd9a24b,
+      color: 0xdfa74f,
+      normalMap: textures.birchBarkNormal,
+      normalScale: new THREE.Vector2(0.24, 0.24),
+      roughnessMap: textures.chitinMicroScratchMap,
       emissive: 0x5c360d,
-      emissiveIntensity: 0.35,
-      roughness: 0.45,
-      clearcoat: 0.72,
+      emissiveIntensity: 0.36,
+      roughness: 0.34,
+      clearcoat: 0.82,
+      clearcoatRoughness: 0.15,
     }),
   );
-  const fortressColGeo = trackGeo(new THREE.CylinderGeometry(0.65, 0.9, 4.4, 8));
+  applyNocturnalFresnelShader(waxMat, 0xffdf96, 2.4, 0.34, 'hive_wax_fresnel');
+
+  const rawColCore = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.01, -2.02),
+      new THREE.Vector2(1.08, -2.02),
+      new THREE.Vector2(1.02, -1.78),
+      new THREE.Vector2(0.84, -1.42),
+      new THREE.Vector2(0.7, -0.7),
+      new THREE.Vector2(0.62, 0.0),
+      new THREE.Vector2(0.6, 0.85),
+      new THREE.Vector2(0.68, 1.52),
+      new THREE.Vector2(0.88, 1.98),
+      new THREE.Vector2(0.96, 2.2),
+      new THREE.Vector2(0.01, 2.24),
+    ],
+    12,
+  );
+  const colPlinthShape = new THREE.Shape();
+  for (let s = 0; s < 6; s++) {
+    const a = (s / 6) * Math.PI * 2;
+    if (s === 0) colPlinthShape.moveTo(Math.cos(a) * 1.14, Math.sin(a) * 1.14);
+    else colPlinthShape.lineTo(Math.cos(a) * 1.14, Math.sin(a) * 1.14);
+  }
+  colPlinthShape.closePath();
+  const rawColPlinth = new THREE.ExtrudeGeometry(colPlinthShape, {
+    depth: 0.24,
+    bevelEnabled: true,
+    bevelThickness: 0.07,
+    bevelSize: 0.07,
+    bevelSegments: 2,
+  });
+  rawColPlinth.rotateX(-Math.PI / 2);
+
+  const rawColCellShape = new THREE.Shape();
+  for (let s = 0; s < 6; s++) {
+    const a = (s / 6) * Math.PI * 2;
+    if (s === 0) rawColCellShape.moveTo(Math.cos(a) * 0.34, Math.sin(a) * 0.34);
+    else rawColCellShape.lineTo(Math.cos(a) * 0.34, Math.sin(a) * 0.34);
+  }
+  rawColCellShape.closePath();
+  const rawColCellHole = new THREE.Path();
+  for (let s = 0; s < 6; s++) {
+    const a = (s / 6) * Math.PI * 2;
+    if (s === 0) rawColCellHole.moveTo(Math.cos(a) * 0.2, Math.sin(a) * 0.2);
+    else rawColCellHole.lineTo(Math.cos(a) * 0.2, Math.sin(a) * 0.2);
+  }
+  rawColCellHole.closePath();
+  rawColCellShape.holes.push(rawColCellHole);
+  const rawColHexCell = new THREE.ExtrudeGeometry(rawColCellShape, {
+    depth: 0.14,
+    bevelEnabled: true,
+    bevelThickness: 0.025,
+    bevelSize: 0.02,
+    bevelSegments: 1,
+  });
+
+  const rawColCrown = new THREE.TorusGeometry(0.84, 0.11, 6, 6);
+  const rawColDrip = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.0, -0.34),
+      new THREE.Vector2(0.05, -0.18),
+      new THREE.Vector2(0.085, 0.02),
+      new THREE.Vector2(0.0, 0.12),
+    ],
+    7,
+  );
+  const fortressColParts: BakePart[] = [
+    { geo: rawColCore },
+    { geo: rawColPlinth, pos: [0, -2.04, 0] },
+    { geo: rawColPlinth, pos: [0, 2.02, 0], scale: [0.88, 0.8, 0.88] },
+    { geo: rawColCrown, pos: [0, 1.94, 0], rot: [Math.PI / 2, 0, 0] },
+    { geo: rawColCrown, pos: [0, -1.55, 0], rot: [Math.PI / 2, 0, Math.PI / 6], scale: [1.04, 1.04, 1.0] },
+  ];
+  const tempColRibGeos: THREE.BufferGeometry[] = [];
+  for (let r = 0; r < 6; r++) {
+    const a0 = (r / 6) * Math.PI * 2;
+    const a1 = a0 + 0.24;
+    const ribGeo = createTaperedCurveTubeGeo(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(Math.cos(a0) * 0.88, -1.78, Math.sin(a0) * 0.88),
+        new THREE.Vector3(Math.cos(a0 + 0.08) * 0.72, -0.5, Math.sin(a0 + 0.08) * 0.72),
+        new THREE.Vector3(Math.cos(a0 + 0.16) * 0.68, 0.75, Math.sin(a0 + 0.16) * 0.68),
+        new THREE.Vector3(Math.cos(a1) * 0.84, 1.95, Math.sin(a1) * 0.84),
+      ]),
+      10,
+      0.11,
+      0.085,
+      6,
+    );
+    tempColRibGeos.push(ribGeo);
+    fortressColParts.push({ geo: ribGeo });
+
+    const cellAng = a0 + Math.PI / 6;
+    fortressColParts.push({
+      geo: rawColHexCell,
+      pos: [Math.cos(cellAng) * 0.64, 1.18, Math.sin(cellAng) * 0.64],
+      rot: [0, -cellAng + Math.PI / 2, 0],
+    });
+    fortressColParts.push({
+      geo: rawColHexCell,
+      pos: [Math.cos(cellAng + 0.12) * 0.59, 0.25, Math.sin(cellAng + 0.12) * 0.59],
+      rot: [0, -(cellAng + 0.12) + Math.PI / 2, 0],
+      scale: [0.85, 0.85, 0.9],
+    });
+    fortressColParts.push({
+      geo: rawColDrip,
+      pos: [Math.cos(cellAng) * 0.88, 1.76, Math.sin(cellAng) * 0.88],
+      scale: [1, 0.9 + (r % 2) * 0.35, 1],
+    });
+  }
+  const fortressColGeo = trackGeo(bakeAndMergeParts(fortressColParts));
+  rawColCore.dispose();
+  rawColPlinth.dispose();
+  rawColHexCell.dispose();
+  rawColCrown.dispose();
+  rawColDrip.dispose();
+  tempColRibGeos.forEach((g) => g.dispose());
+
   const fortressColInst = trackInst(new THREE.InstancedMesh(fortressColGeo, waxMat, 6));
   for (let w = 0; w < 6; w++) {
     const ang = (w / 6) * Math.PI * 2;
@@ -7599,15 +9232,152 @@ export function createForestWorld(
     new THREE.MeshPhysicalMaterial({
       color: 0xffd27a,
       emissive: 0x805114,
-      emissiveIntensity: 0.55,
+      emissiveIntensity: 0.52,
       transparent: true,
-      opacity: 0.64,
-      roughness: 0.25,
+      opacity: 0.54,
+      roughness: 0.22,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.14,
+      side: THREE.DoubleSide,
     }),
   );
-  const araneaCocoon = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.95, 14, 12)), cocoonMat);
-  araneaCocoon.scale.set(1.0, 1.35, 1.0);
+  applyNocturnalFresnelShader(cocoonMat, 0xffe8a6, 2.1, 0.5, 'aranea_cocoon_fresnel');
+
+  // Sculpted ribbed amber-wax captivity cocoon shell around Aranea
+  const araneaCocoonShellGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.84, -0.78),
+      new THREE.Vector2(0.96, -0.42),
+      new THREE.Vector2(1.02, 0.05),
+      new THREE.Vector2(0.92, 0.56),
+      new THREE.Vector2(0.68, 0.98),
+      new THREE.Vector2(0.32, 1.24),
+      new THREE.Vector2(0.0, 1.32),
+    ],
+    18,
+  );
+  const acPos = araneaCocoonShellGeo.attributes.position;
+  for (let i = 0; i < acPos.count; i++) {
+    const vx = acPos.getX(i);
+    const vy = acPos.getY(i);
+    const vz = acPos.getZ(i);
+    const a = Math.atan2(vz, vx);
+    const rib = 1.0 + Math.cos(a * 6) * 0.045;
+    acPos.setX(i, vx * rib);
+    acPos.setZ(i, vz * rib);
+    if (vy < -0.68) {
+      acPos.setY(i, vy + Math.sin(a * 6) * 0.08);
+    }
+  }
+  araneaCocoonShellGeo.computeVertexNormals();
+  trackGeo(araneaCocoonShellGeo);
+
+  const araneaCocoon = new THREE.Mesh(araneaCocoonShellGeo, cocoonMat);
   araneaCocoon.position.set(5.2, groundHeightAt(5.2, 2.4, 'fortress') + 0.82, 2.4);
+
+  // Hexagonal wax cell plating instanced on the cocoon (18 sculpted cells)
+  const cocoonHexShape = new THREE.Shape();
+  for (let s = 0; s < 6; s++) {
+    const a = (s / 6) * Math.PI * 2;
+    if (s === 0) cocoonHexShape.moveTo(Math.cos(a) * 0.25, Math.sin(a) * 0.25);
+    else cocoonHexShape.lineTo(Math.cos(a) * 0.25, Math.sin(a) * 0.25);
+  }
+  cocoonHexShape.closePath();
+  const cocoonHexHole = new THREE.Path();
+  for (let s = 0; s < 6; s++) {
+    const a = (s / 6) * Math.PI * 2;
+    if (s === 0) cocoonHexHole.moveTo(Math.cos(a) * 0.145, Math.sin(a) * 0.145);
+    else cocoonHexHole.lineTo(Math.cos(a) * 0.145, Math.sin(a) * 0.145);
+  }
+  cocoonHexHole.closePath();
+  cocoonHexShape.holes.push(cocoonHexHole);
+  const cocoonHexGeo = trackGeo(
+    new THREE.ExtrudeGeometry(cocoonHexShape, {
+      depth: 0.08,
+      bevelEnabled: true,
+      bevelThickness: 0.02,
+      bevelSize: 0.016,
+      bevelSegments: 1,
+    }),
+  );
+  const cocoonRadiusAtY = (y: number): number => {
+    if (y <= -0.42) return THREE.MathUtils.lerp(0.84, 0.96, (y + 0.78) / 0.36);
+    if (y <= 0.05) return THREE.MathUtils.lerp(0.96, 1.02, (y + 0.42) / 0.47);
+    if (y <= 0.56) return THREE.MathUtils.lerp(1.02, 0.92, (y - 0.05) / 0.51);
+    if (y <= 0.98) return THREE.MathUtils.lerp(0.92, 0.68, (y - 0.56) / 0.42);
+    return THREE.MathUtils.lerp(0.68, 0.32, THREE.MathUtils.clamp((y - 0.98) / 0.26, 0, 1));
+  };
+
+  const cocoonHexInst = trackInst(new THREE.InstancedMesh(cocoonHexGeo, waxMat, 18));
+  for (let hc = 0; hc < 18; hc++) {
+    const row = Math.floor(hc / 6);
+    const col = hc % 6;
+    const ang = ((col + (row % 2) * 0.5) / 6) * Math.PI * 2;
+    const yRow = -0.35 + row * 0.44;
+    const rad = cocoonRadiusAtY(yRow) * 0.97;
+    dummy.position.set(Math.cos(ang) * rad, yRow, Math.sin(ang) * rad);
+    dummy.rotation.set(row === 2 ? -0.36 : 0.04, -ang + Math.PI / 2, 0);
+    dummy.scale.setScalar(row === 2 ? 0.82 : 1.0);
+    dummy.updateMatrix();
+    cocoonHexInst.setMatrixAt(hc, dummy.matrix);
+  }
+  cocoonHexInst.computeBoundingSphere();
+  araneaCocoon.add(cocoonHexInst);
+
+  // Crisscrossed emerald-silver silk captivity cords + dripping wax stalactites
+  const cocoonCordMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xaef5da,
+      emissive: 0x35966d,
+      emissiveIntensity: 0.55,
+      roughness: 0.28,
+      clearcoat: 0.65,
+    }),
+  );
+  const cocoonCordParts: BakePart[] = [];
+  const tempCordGeos: THREE.BufferGeometry[] = [];
+  for (let c = 0; c < 3; c++) {
+    const baseA = (c / 3) * Math.PI * 2;
+    const pts: THREE.Vector3[] = [];
+    for (let s = 0; s <= 12; s++) {
+      const t = s / 12;
+      const a = baseA + t * Math.PI * 1.45;
+      const y = -0.62 + t * 1.66;
+      const r = cocoonRadiusAtY(y) + 0.025;
+      pts.push(new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r));
+    }
+    const cordGeo = createTaperedCurveTubeGeo(new THREE.CatmullRomCurve3(pts), 22, 0.028, 0.02, 6);
+    tempCordGeos.push(cordGeo);
+    cocoonCordParts.push({ geo: cordGeo });
+  }
+  const cocoonCordsMerged = trackGeo(bakeAndMergeParts(cocoonCordParts));
+  tempCordGeos.forEach((g) => g.dispose());
+  araneaCocoon.add(new THREE.Mesh(cocoonCordsMerged, cocoonCordMat));
+
+  const cocoonDripGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.0, -0.24),
+        new THREE.Vector2(0.036, -0.11),
+        new THREE.Vector2(0.062, 0.02),
+        new THREE.Vector2(0.0, 0.1),
+      ],
+      7,
+    ),
+  );
+  const cocoonDripInst = trackInst(new THREE.InstancedMesh(cocoonDripGeo, waxMat, 8));
+  for (let d = 0; d < 8; d++) {
+    const a = (d / 8) * Math.PI * 2;
+    const yPos = d % 2 === 0 ? -0.78 : 0.72;
+    const rad = cocoonRadiusAtY(yPos) * 0.98;
+    dummy.position.set(Math.cos(a) * rad, yPos, Math.sin(a) * rad);
+    dummy.rotation.set(0, a, 0);
+    dummy.scale.set(1.0, 0.85 + (d % 3) * 0.25, 1.0);
+    dummy.updateMatrix();
+    cocoonDripInst.setMatrixAt(d, dummy.matrix);
+  }
+  cocoonDripInst.computeBoundingSphere();
+  araneaCocoon.add(cocoonDripInst);
   fortressGroup.add(araneaCocoon);
 
   // Queen Wasp Rig (Хряп-Хряповна) — Sculpted Monarch Wasp w/ Tergite Plates, Curled Antennae & Stinger, Velvet Thorax Fur & Imperial Crown
@@ -8130,6 +9900,28 @@ export function createForestWorld(
   }
   waxCellInst.computeBoundingSphere();
   waxVeil.add(waxCellInst);
+  const veilDropGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.0, -0.32),
+        new THREE.Vector2(0.055, -0.14),
+        new THREE.Vector2(0.088, 0.04),
+        new THREE.Vector2(0.0, 0.14),
+      ],
+      7,
+    ),
+  );
+  const veilDropInst = trackInst(new THREE.InstancedMesh(veilDropGeo, waxMat, 12));
+  for (let vd = 0; vd < 12; vd++) {
+    const a = (vd / 12) * Math.PI * 2;
+    dummy.position.set(Math.cos(a) * 3.06, -1.44 + Math.sin(a * 6) * 0.24, Math.sin(a) * 3.06);
+    dummy.rotation.set(0, a, 0);
+    dummy.scale.set(1, 0.85 + (vd % 2) * 0.35, 1);
+    dummy.updateMatrix();
+    veilDropInst.setMatrixAt(vd, dummy.matrix);
+  }
+  veilDropInst.computeBoundingSphere();
+  waxVeil.add(veilDropInst);
   queenRoot.add(waxVeil);
 
   const queenY = groundHeightAt(0.2, -13.2, 'fortress');
@@ -8165,77 +9957,335 @@ export function createForestWorld(
     skyGroup.add(lm);
   });
 
-  // 3 Sculpted Articulated Swooping Swifts (стрижи)
+  // 3 AAA Sculpted Articulated Swooping Night Swifts (стрижи Акта IV)
   const swiftMat = trackMat(
     new THREE.MeshPhysicalMaterial({
-      color: 0x162238,
-      roughness: 0.3,
-      metalness: 0.14,
-      clearcoat: 0.45,
-      emissive: 0x264470,
-      emissiveIntensity: 0.34,
+      color: 0x17253e,
+      normalMap: textures.spiderChitinNormal,
+      normalScale: new THREE.Vector2(0.36, 0.36),
+      roughness: 0.34,
+      metalness: 0.16,
+      clearcoat: 0.56,
+      clearcoatRoughness: 0.22,
+      sheen: 0.85,
+      sheenRoughness: 0.28,
+      sheenColor: new THREE.Color(0x88c8ff),
+      iridescence: 0.42,
+      iridescenceIOR: 1.38,
+      emissive: 0x203b66,
+      emissiveIntensity: 0.3,
     }),
   );
+  applyNocturnalFresnelShader(swiftMat, 0x6abaff, 2.75, 0.46, 'night_swift_plumage');
+
   const swiftBellyMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xb9cce2,
-      roughness: 0.65,
-      emissive: 0x2a4566,
-      emissiveIntensity: 0.25,
+    new THREE.MeshPhysicalMaterial({
+      color: 0xc8daf0,
+      normalMap: textures.spiderChitinNormal,
+      normalScale: new THREE.Vector2(0.24, 0.24),
+      roughness: 0.58,
+      sheen: 0.72,
+      sheenColor: new THREE.Color(0xf0f7ff),
+      emissive: 0x223b59,
+      emissiveIntensity: 0.28,
+    }),
+  );
+  const swiftFeatherMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x1a2a47,
+      roughness: 0.42,
+      metalness: 0.14,
+      sheen: 0.9,
+      sheenColor: new THREE.Color(0x9ed0ff),
+      iridescence: 0.34,
+      emissive: 0x1c355c,
+      emissiveIntensity: 0.32,
+      side: THREE.DoubleSide,
     }),
   );
   const swiftBeakMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x10131c, roughness: 0.35, metalness: 0.4 }),
+    new THREE.MeshPhysicalMaterial({
+      color: 0x0b0f17,
+      roughness: 0.16,
+      metalness: 0.38,
+      clearcoat: 0.94,
+    }),
   );
-  const swiftBodyGeo = trackGeo(new THREE.SphereGeometry(0.18, 10, 8));
-  swiftBodyGeo.scale(0.85, 0.72, 2.75);
-  const swiftHeadGeo = trackGeo(new THREE.SphereGeometry(0.11, 8, 8));
-  const swiftBeakGeo = trackGeo(new THREE.ConeGeometry(0.036, 0.16, 6));
-  swiftBeakGeo.rotateX(Math.PI / 2);
-  const swiftWingBladeGeo = trackGeo(createCamberedWingGeo(0.95, 0.28, 7, 3));
-  const swiftTailFeatherGeo = trackGeo(new THREE.ConeGeometry(0.055, 0.46, 5));
-  swiftTailFeatherGeo.rotateX(-Math.PI / 2);
+  const swiftEyeMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x03060c,
+      roughness: 0.04,
+      metalness: 0.92,
+      clearcoat: 1.0,
+      envMapIntensity: 2.8,
+    }),
+  );
+  const swiftEyeRimMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xc2e4ff,
+      emissive: 0x62b4ff,
+      emissiveIntensity: 0.85,
+      roughness: 0.3,
+    }),
+  );
+
+  // Streamlined LatheGeometry fuselage (keel chest -> slender caudal peduncle) oriented along +Z
+  const swiftFuselageGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.001, -0.52),
+        new THREE.Vector2(0.046, -0.4),
+        new THREE.Vector2(0.094, -0.22),
+        new THREE.Vector2(0.145, -0.02),
+        new THREE.Vector2(0.168, 0.15),
+        new THREE.Vector2(0.132, 0.29),
+        new THREE.Vector2(0.088, 0.38),
+        new THREE.Vector2(0.001, 0.42),
+      ],
+      16,
+    ),
+  );
+  swiftFuselageGeo.rotateX(Math.PI / 2);
+  // Sculpt pectoral keel depth & broad shoulder airfoil cross-section
+  const sfPos = swiftFuselageGeo.attributes.position;
+  for (let i = 0; i < sfPos.count; i++) {
+    const x = sfPos.getX(i);
+    let y = sfPos.getY(i);
+    const z = sfPos.getZ(i);
+    if (y < 0 && z > -0.15 && z < 0.3) {
+      y *= 1.16; // keel chest
+    }
+    sfPos.setXYZ(i, x * 0.94, y * 0.78, z);
+  }
+  swiftFuselageGeo.computeVertexNormals();
+
+  // Contoured pale silver breast cowl hugging ventral chest cleanly
+  const swiftBellyCowlGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.001, -0.26),
+        new THREE.Vector2(0.068, -0.14),
+        new THREE.Vector2(0.122, 0.04),
+        new THREE.Vector2(0.142, 0.18),
+        new THREE.Vector2(0.095, 0.31),
+        new THREE.Vector2(0.001, 0.36),
+      ],
+      14,
+      -Math.PI * 0.48,
+      Math.PI * 0.96,
+    ),
+  );
+  swiftBellyCowlGeo.rotateX(Math.PI / 2);
+  swiftBellyCowlGeo.rotateZ(Math.PI);
+  swiftBellyCowlGeo.scale(0.92, 0.86, 1.0);
+  swiftBellyCowlGeo.computeVertexNormals();
+
+  // Sculpted streamlined swift cranium + brow crest + hooked curved mandibles
+  const swiftHeadGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.001, -0.14),
+        new THREE.Vector2(0.086, -0.07),
+        new THREE.Vector2(0.104, 0.02),
+        new THREE.Vector2(0.084, 0.09),
+        new THREE.Vector2(0.048, 0.14),
+        new THREE.Vector2(0.001, 0.16),
+      ],
+      14,
+    ),
+  );
+  swiftHeadGeo.rotateX(Math.PI / 2);
+  swiftHeadGeo.scale(0.96, 0.84, 1.08);
+  swiftHeadGeo.computeVertexNormals();
+
+  const swiftBeakUpperCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.012, 0),
+    new THREE.Vector3(0, 0.008, 0.068),
+    new THREE.Vector3(0, -0.008, 0.128),
+    new THREE.Vector3(0, -0.028, 0.16),
+  ]);
+  const swiftBeakUpperGeo = trackGeo(createTaperedCurveTubeGeo(swiftBeakUpperCurve, 10, 0.032, 0.0025, 7));
+  swiftBeakUpperGeo.scale(1.22, 0.7, 1.0);
+  swiftBeakUpperGeo.computeVertexNormals();
+
+  const swiftBeakLowerCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, -0.014, 0.004),
+    new THREE.Vector3(0, -0.016, 0.068),
+    new THREE.Vector3(0, -0.022, 0.132),
+  ]);
+  const swiftBeakLowerGeo = trackGeo(createTaperedCurveTubeGeo(swiftBeakLowerCurve, 8, 0.024, 0.002, 6));
+  swiftBeakLowerGeo.scale(1.12, 0.58, 1.0);
+  swiftBeakLowerGeo.computeVertexNormals();
+
+  const swiftEyeRimMat2 = swiftEyeRimMat;
+  swiftEyeRimMat2.emissiveIntensity = 0.38;
+  const swiftEyeGeo = trackGeo(new THREE.SphereGeometry(0.028, 10, 8));
+  const swiftEyeCrescentCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, -0.02, -0.022),
+    new THREE.Vector3(0.011, -0.025, 0),
+    new THREE.Vector3(0, -0.018, 0.022),
+  ]);
+  const swiftEyeCrescentGeo = trackGeo(createTaperedCurveTubeGeo(swiftEyeCrescentCurve, 8, 0.0028, 0.0012, 5));
+
+  const swiftWingBladeGeoL = trackGeo(createSwiftWingMembraneGeo(-1));
+  const swiftWingBladeGeoR = trackGeo(createSwiftWingMembraneGeo(1));
+  const buildWingSparPoints = (side: -1 | 1): THREE.Vector3[] =>
+    [0, 0.22, 0.48, 0.75, 1.0].map(
+      (u) => new THREE.Vector3(swiftWingSpanX(side, u), swiftWingDihedralY(u) + 0.004, swiftWingLeadZ(u) - 0.006),
+    );
+  const swiftWingSparCurveL = new THREE.CatmullRomCurve3(buildWingSparPoints(-1));
+  const swiftWingSparGeoL = trackGeo(createTaperedCurveTubeGeo(swiftWingSparCurveL, 16, 0.022, 0.0045, 6));
+  const swiftWingSparCurveR = new THREE.CatmullRomCurve3(buildWingSparPoints(1));
+  const swiftWingSparGeoR = trackGeo(createTaperedCurveTubeGeo(swiftWingSparCurveR, 16, 0.022, 0.0045, 6));
+
+  // Widened beveled primary/tail feather vane for cohesive overlapping wing & swallowtail fans
+  const featherShape = new THREE.Shape();
+  featherShape.moveTo(0, 0);
+  featherShape.quadraticCurveTo(0.042, -0.08, 0.03, -0.26);
+  featherShape.lineTo(0, -0.34);
+  featherShape.lineTo(-0.03, -0.26);
+  featherShape.quadraticCurveTo(-0.042, -0.08, 0, 0);
+  const swiftFeatherVaneGeo = trackGeo(
+    new THREE.ExtrudeGeometry(featherShape, {
+      depth: 0.004,
+      bevelEnabled: true,
+      bevelThickness: 0.002,
+      bevelSize: 0.002,
+      bevelSegments: 1,
+    }),
+  );
+  swiftFeatherVaneGeo.rotateX(Math.PI / 2);
+
+  // Sculpted swallowtail base hood & curved outer streamer shafts
+  const tailCovertShape = new THREE.Shape();
+  tailCovertShape.moveTo(-0.06, 0);
+  tailCovertShape.lineTo(0.06, 0);
+  tailCovertShape.lineTo(0.09, -0.14);
+  tailCovertShape.lineTo(0, -0.09);
+  tailCovertShape.lineTo(-0.09, -0.14);
+  tailCovertShape.closePath();
+  const swiftTailHoodGeo = trackGeo(
+    new THREE.ExtrudeGeometry(tailCovertShape, {
+      depth: 0.012,
+      bevelEnabled: true,
+      bevelThickness: 0.004,
+      bevelSize: 0.004,
+      bevelSegments: 2,
+    }),
+  );
+  swiftTailHoodGeo.rotateX(Math.PI / 2);
+
+  const swiftStreamerCurveL = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.032, 0.006, 0),
+    new THREE.Vector3(-0.085, 0.01, -0.22),
+    new THREE.Vector3(-0.145, 0.018, -0.48),
+  ]);
+  const swiftStreamerGeoL = trackGeo(createTaperedCurveTubeGeo(swiftStreamerCurveL, 10, 0.014, 0.003, 5));
+  const swiftStreamerCurveR = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.032, 0.006, 0),
+    new THREE.Vector3(0.085, 0.01, -0.22),
+    new THREE.Vector3(0.145, 0.018, -0.48),
+  ]);
+  const swiftStreamerGeoR = trackGeo(createTaperedCurveTubeGeo(swiftStreamerCurveR, 10, 0.014, 0.003, 5));
 
   const swifts: THREE.Group[] = [];
   for (let sw = 0; sw < 3; sw++) {
     const sg = new THREE.Group();
-    const sTorso = new THREE.Mesh(swiftBodyGeo, swiftMat);
+    const sTorso = new THREE.Mesh(swiftFuselageGeo, swiftMat);
     sg.add(sTorso);
-    const sChest = new THREE.Mesh(swiftHeadGeo, swiftBellyMat);
-    sChest.scale.set(0.95, 0.7, 1.9);
-    sChest.position.set(0, -0.04, 0.08);
+    const sChest = new THREE.Mesh(swiftBellyCowlGeo, swiftBellyMat);
+    sChest.position.set(0, -0.025, 0.02);
     sg.add(sChest);
     const sHead = new THREE.Mesh(swiftHeadGeo, swiftMat);
-    sHead.position.set(0, 0.05, 0.44);
+    sHead.position.set(0, 0.052, 0.37);
     sg.add(sHead);
-    const sBeak = new THREE.Mesh(swiftBeakGeo, swiftBeakMat);
-    sBeak.position.set(0, 0.03, 0.58);
-    sg.add(sBeak);
+    const sBeakUp = new THREE.Mesh(swiftBeakUpperGeo, swiftBeakMat);
+    sBeakUp.position.set(0, 0.048, 0.49);
+    const sBeakLow = new THREE.Mesh(swiftBeakLowerGeo, swiftBeakMat);
+    sBeakLow.position.set(0, 0.048, 0.49);
+    sg.add(sBeakUp, sBeakLow);
+
+    for (const side of [-1, 1] as const) {
+      const sEye = new THREE.Mesh(swiftEyeGeo, swiftEyeMat);
+      sEye.position.set(side * 0.068, 0.068, 0.415);
+      const sEyeRim = new THREE.Mesh(swiftEyeCrescentGeo, swiftEyeRimMat);
+      sEyeRim.position.set(side * 0.072, 0.068, 0.415);
+      sEyeRim.rotation.y = side === -1 ? Math.PI : 0;
+      sg.add(sEye, sEyeRim);
+    }
+
+    // 16 instanced dorsal mantle/scapular contour feathers lying flush along back slope
+    const dorsalPlumageInst = trackInst(new THREE.InstancedMesh(swiftFeatherVaneGeo, swiftFeatherMat, 16));
+    for (let f = 0; f < 16; f++) {
+      const row = Math.floor(f / 4);
+      const col = (f % 4) - 1.5;
+      dummy.position.set(col * 0.046, 0.098 - row * 0.015, 0.24 - row * 0.125);
+      dummy.rotation.set(0.14, col * -0.12, 0);
+      dummy.scale.set(1.38, 0.55, 0.52 + row * 0.08);
+      dummy.updateMatrix();
+      dorsalPlumageInst.setMatrixAt(f, dummy.matrix);
+    }
+    dorsalPlumageInst.computeBoundingSphere();
+    sg.add(dorsalPlumageInst);
 
     const wingL = new THREE.Group();
-    wingL.position.set(-0.08, 0.05, 0.14);
-    const wMeshL = new THREE.Mesh(swiftWingBladeGeo, swiftMat);
-    wMeshL.rotation.x = -Math.PI / 2;
-    wMeshL.rotation.z = Math.PI - 0.24;
-    wingL.add(wMeshL);
+    wingL.position.set(-0.072, 0.048, 0.14);
+    wingL.add(new THREE.Mesh(swiftWingBladeGeoL, swiftMat));
+    wingL.add(new THREE.Mesh(swiftWingSparGeoL, swiftFeatherMat));
+    const wingFeathersL = trackInst(new THREE.InstancedMesh(swiftFeatherVaneGeo, swiftFeatherMat, 18));
+    for (let f = 0; f < 18; f++) {
+      const u = (f + 0.35) / 18;
+      const sx = swiftWingSpanX(-1, u);
+      const leadZ = swiftWingLeadZ(u);
+      const chord = swiftWingChord(u);
+      const y = swiftWingDihedralY(u);
+      dummy.position.set(sx, y - 0.003, leadZ - chord * 0.32);
+      dummy.rotation.set(0.04, -0.18 - u * 0.72, -0.04 - u * 0.1);
+      dummy.scale.set(1.12 + (1 - u) * 0.36, 0.75, 0.62 + Math.sin(u * Math.PI) * 0.55);
+      dummy.updateMatrix();
+      wingFeathersL.setMatrixAt(f, dummy.matrix);
+    }
+    wingFeathersL.computeBoundingSphere();
+    wingL.add(wingFeathersL);
     sg.add(wingL);
 
     const wingR = new THREE.Group();
-    wingR.position.set(0.08, 0.05, 0.14);
-    const wMeshR = new THREE.Mesh(swiftWingBladeGeo, swiftMat);
-    wMeshR.rotation.x = -Math.PI / 2;
-    wMeshR.rotation.z = 0.24;
-    wingR.add(wMeshR);
+    wingR.position.set(0.072, 0.048, 0.14);
+    wingR.add(new THREE.Mesh(swiftWingBladeGeoR, swiftMat));
+    wingR.add(new THREE.Mesh(swiftWingSparGeoR, swiftFeatherMat));
+    const wingFeathersR = trackInst(new THREE.InstancedMesh(swiftFeatherVaneGeo, swiftFeatherMat, 18));
+    for (let f = 0; f < 18; f++) {
+      const u = (f + 0.35) / 18;
+      const sx = swiftWingSpanX(1, u);
+      const leadZ = swiftWingLeadZ(u);
+      const chord = swiftWingChord(u);
+      const y = swiftWingDihedralY(u);
+      dummy.position.set(sx, y - 0.003, leadZ - chord * 0.32);
+      dummy.rotation.set(0.04, 0.18 + u * 0.72, 0.04 + u * 0.1);
+      dummy.scale.set(1.12 + (1 - u) * 0.36, 0.75, 0.62 + Math.sin(u * Math.PI) * 0.55);
+      dummy.updateMatrix();
+      wingFeathersR.setMatrixAt(f, dummy.matrix);
+    }
+    wingFeathersR.computeBoundingSphere();
+    wingR.add(wingFeathersR);
     sg.add(wingR);
 
     const tail = new THREE.Group();
-    tail.position.set(0, 0.02, -0.45);
-    ([-0.22, 0.22] as const).forEach((ty) => {
-      const fork = new THREE.Mesh(swiftTailFeatherGeo, swiftMat);
-      fork.position.set(ty * 0.22, 0, -0.18);
-      fork.rotation.y = ty;
-      tail.add(fork);
-    });
+    tail.position.set(0, 0.018, -0.44);
+    tail.add(new THREE.Mesh(swiftTailHoodGeo, swiftMat));
+    tail.add(new THREE.Mesh(swiftStreamerGeoL, swiftMat));
+    tail.add(new THREE.Mesh(swiftStreamerGeoR, swiftMat));
+    const tailFeathersInst = trackInst(new THREE.InstancedMesh(swiftFeatherVaneGeo, swiftFeatherMat, 8));
+    for (let t = 0; t < 8; t++) {
+      const sideFrac = (t / 7) * 2 - 1; // -1..+1 forked fan
+      dummy.position.set(sideFrac * 0.048, 0.004, -0.02);
+      dummy.rotation.set(0.05, sideFrac * 0.34, 0);
+      dummy.scale.set(0.95, 1.0, 0.72 + Math.abs(sideFrac) * 0.74);
+      dummy.updateMatrix();
+      tailFeathersInst.setMatrixAt(t, dummy.matrix);
+    }
+    tailFeathersInst.computeBoundingSphere();
+    tail.add(tailFeathersInst);
     sg.add(tail);
 
     sg.userData.wingL = wingL;
@@ -8549,6 +10599,442 @@ export function createForestWorld(
   moonStarsBurst.visible = false;
   skyGroup.add(moonStarsBurst);
 
+  // -------------------------------------------------------------------------
+  // EXPANSION 1 VISTA: Old Yard & Moonlit Glass Greenhouse
+  // -------------------------------------------------------------------------
+  const ghBrassMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x8f7443,
+      roughness: 0.42,
+      metalness: 0.72,
+    }),
+  );
+  const ghSlateMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x2b3b42,
+      roughness: 0.85,
+      metalness: 0.08,
+    }),
+  );
+  const ghGlassMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xa6ede4,
+      emissive: 0x21585c,
+      emissiveIntensity: 0.28,
+      transparent: true,
+      opacity: 0.22,
+      roughness: 0.14,
+      metalness: 0.1,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  const ghSlatePath = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(12.2, 0.12, 16.5)),
+    ghSlateMat,
+  );
+  ghSlatePath.position.set(0, 0.02, -6.2);
+  ghSlatePath.receiveShadow = !isSoftwareGl;
+  greenhouseGroup.add(ghSlatePath);
+
+  const ghArchGeo = trackGeo(new THREE.TorusGeometry(6.8, 0.14, 8, 28, Math.PI));
+  for (const az of [-0.6, -4.6, -8.8, -13.2]) {
+    const arch = new THREE.Mesh(ghArchGeo, ghBrassMat);
+    arch.position.set(0, 0.06, az);
+    greenhouseGroup.add(arch);
+  }
+  const ghRidge = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.11, 0.11, 13.8, 8)),
+    ghBrassMat,
+  );
+  ghRidge.rotation.x = Math.PI / 2;
+  ghRidge.position.set(0, 6.82, -6.9);
+  greenhouseGroup.add(ghRidge);
+
+  const ghGlassVault = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(6.72, 6.72, 13.2, 18, 1, true, 0, Math.PI)),
+    ghGlassMat,
+  );
+  ghGlassVault.rotation.z = Math.PI / 2;
+  ghGlassVault.rotation.y = Math.PI / 2;
+  ghGlassVault.position.set(0, 0.08, -6.9);
+  greenhouseGroup.add(ghGlassVault);
+
+  const ghPrismSpots = [
+    { x: -4.8, z: -4.5 },
+    { x: 4.8, z: -4.5 },
+    { x: 0.0, z: -12.4 },
+  ];
+  const ghPrismGeo = trackGeo(new THREE.OctahedronGeometry(0.42, 0));
+  const ghPedGeo = trackGeo(new THREE.CylinderGeometry(0.28, 0.36, 0.78, 8));
+  const ghPrismMeshes: THREE.Mesh[] = ghPrismSpots.map((sp) => {
+    const gy = groundHeightAt(sp.x, sp.z, 'greenhouse');
+    const ped = new THREE.Mesh(ghPedGeo, ghBrassMat);
+    ped.position.set(sp.x, gy + 0.39, sp.z);
+    greenhouseGroup.add(ped);
+    const pMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x9ef8ff,
+        emissive: 0x35b8d4,
+        emissiveIntensity: 0.85,
+        roughness: 0.15,
+        metalness: 0.25,
+      }),
+    );
+    const prism = new THREE.Mesh(ghPrismGeo, pMat);
+    prism.position.set(sp.x, gy + 1.12, sp.z);
+    greenhouseGroup.add(prism);
+    return prism;
+  });
+
+  // Verzil's abandoned lantern & giant muddy boot track vignette at (-3.2, 2.8)
+  const ghLanternMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffd27a,
+      emissive: 0xff8c24,
+      emissiveIntensity: 1.4,
+      roughness: 0.25,
+    }),
+  );
+  const ghVerzilLantern = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.2, 0.24, 0.44, 8)),
+    ghLanternMat,
+  );
+  ghVerzilLantern.position.set(-3.2, 0.24, 2.8);
+  const ghBootPrint = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.58, 0.62, 0.06, 12)),
+    ghSlateMat,
+  );
+  ghBootPrint.scale.set(0.68, 1, 1.45);
+  ghBootPrint.position.set(-2.3, 0.08, 2.6);
+  const ghLanternLight = new THREE.PointLight(0xff9f42, 1.8, 7.5, 2);
+  ghLanternLight.position.set(-3.2, 0.72, 2.8);
+  greenhouseGroup.add(ghVerzilLantern, ghBootPrint, ghLanternLight);
+
+  // -------------------------------------------------------------------------
+  // EXPANSION 2 VISTA: Underhive Rebellion (Mycelial Catacombs & Queen Throne)
+  // -------------------------------------------------------------------------
+  const uhPillarMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x321c38,
+      roughness: 0.88,
+      metalness: 0.08,
+    }),
+  );
+  const uhFungusCapMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x62d6c8,
+      emissive: 0x267580,
+      emissiveIntensity: 0.65,
+      roughness: 0.42,
+    }),
+  );
+  const uhColPositions = [
+    [-9.5, -2.5],
+    [9.5, -2.5],
+    [-10.2, -9.5],
+    [10.2, -9.5],
+    [-6.8, -16.2],
+    [6.8, -16.2],
+  ];
+  const uhPillarGeo = trackGeo(new THREE.CylinderGeometry(0.68, 1.05, 8.8, 8));
+  const uhCapGeo = trackGeo(new THREE.ConeGeometry(0.95, 0.55, 10));
+  for (const [cx, cz] of uhColPositions) {
+    const pil = new THREE.Mesh(uhPillarGeo, uhPillarMat);
+    pil.position.set(cx, 4.3, cz);
+    underhiveGroup.add(pil);
+    const cap = new THREE.Mesh(uhCapGeo, uhFungusCapMat);
+    cap.position.set(cx * 0.86, 1.65, cz);
+    underhiveGroup.add(cap);
+  }
+  const uhVentSpots = [
+    { x: -6.2, z: -1.8 },
+    { x: 6.2, z: -2.2 },
+    { x: 0.0, z: -6.8 },
+  ];
+  const uhVentGeo = trackGeo(new THREE.CylinderGeometry(0.46, 0.68, 1.05, 10));
+  const uhVentMeshes: THREE.Mesh[] = uhVentSpots.map((sp) => {
+    const ventMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xff9f59,
+        emissive: 0xd94826,
+        emissiveIntensity: 1.15,
+        roughness: 0.4,
+      }),
+    );
+    const vm = new THREE.Mesh(uhVentGeo, ventMat);
+    vm.position.set(sp.x, 0.52, sp.z);
+    underhiveGroup.add(vm);
+    return vm;
+  });
+
+  const uhAraneaRig = createPavutinModel(textures, false, 'aranea');
+  uhAraneaRig.root.position.set(-4.4, 0.02, -10.4);
+  uhAraneaRig.root.rotation.y = Math.PI * 0.28;
+  underhiveGroup.add(uhAraneaRig.root);
+
+  const uhShrineRing = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(0.92, 0.065, 8, 24)),
+    uhFungusCapMat,
+  );
+  uhShrineRing.rotation.x = Math.PI / 2;
+  uhShrineRing.position.set(-4.4, 0.08, -10.4);
+  underhiveGroup.add(uhShrineRing);
+
+  const uhQueenRoot = new THREE.Group();
+  const uhQueenBodyMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x3b2216,
+      emissive: 0x5c220a,
+      emissiveIntensity: 0.35,
+      roughness: 0.26,
+      metalness: 0.38,
+      clearcoat: 0.9,
+    }),
+  );
+  const uhQueenGoldMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xf6b94e,
+      emissive: 0xb05a14,
+      emissiveIntensity: 0.62,
+      roughness: 0.25,
+      metalness: 0.4,
+    }),
+  );
+  const uhQThorax = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.66, 14, 10)), uhQueenBodyMat);
+  uhQThorax.position.set(0, 1.35, 0);
+  const uhQAbdomen = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.88, 14, 12)), uhQueenGoldMat);
+  uhQAbdomen.scale.set(0.86, 0.86, 1.48);
+  uhQAbdomen.position.set(0, 1.35, -1.25);
+  const uhQHead = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.44, 12, 10)), uhQueenBodyMat);
+  uhQHead.position.set(0, 1.48, 0.74);
+  const uhQCrown = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.32, 0.06, 6, 14)), uhQueenGoldMat);
+  uhQCrown.rotation.x = Math.PI / 2;
+  uhQCrown.position.set(0, 1.88, 0.72);
+  const uhQWingL = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.75, 0.56)), ghGlassMat);
+  uhQWingL.position.set(-0.98, 1.72, -0.25);
+  uhQWingL.rotation.set(-0.4, -0.4, 0.15);
+  const uhQWingR = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.75, 0.56)), ghGlassMat);
+  uhQWingR.position.set(0.98, 1.72, -0.25);
+  uhQWingR.rotation.set(-0.4, 0.4, -0.15);
+  uhQueenRoot.add(uhQThorax, uhQAbdomen, uhQHead, uhQCrown, uhQWingL, uhQWingR);
+  uhQueenRoot.position.set(0.2, 0.1, -13.6);
+  underhiveGroup.add(uhQueenRoot);
+
+  const uhAmbLight = new THREE.PointLight(0xff8e47, 1.9, 14, 1.8);
+  uhAmbLight.position.set(0.2, 3.4, -10.5);
+  underhiveGroup.add(uhAmbLight);
+
+  // -------------------------------------------------------------------------
+  // EXPANSION 3 VISTA: Elder Uspokh's Dreaming Hollow (Memory Sanctum)
+  // -------------------------------------------------------------------------
+  const memMandalaMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xa6c8ff,
+      emissive: 0x4b74e8,
+      emissiveIntensity: 0.92,
+      roughness: 0.25,
+      transparent: true,
+      opacity: 0.85,
+    }),
+  );
+  for (const rad of [2.4, 4.6, 7.2]) {
+    const ring = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(rad, 0.055, 8, 42)),
+      memMandalaMat,
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(0, 0.08, -6.5);
+    memoryGroup.add(ring);
+  }
+  const memMirrorDisc = new THREE.Mesh(
+    trackGeo(new THREE.CircleGeometry(1.95, 28)),
+    trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x0c1a38,
+        emissive: 0x1e4c9c,
+        emissiveIntensity: 0.42,
+        roughness: 0.04,
+        metalness: 0.85,
+        clearcoat: 1.0,
+      }),
+    ),
+  );
+  memMirrorDisc.rotation.x = -Math.PI / 2;
+  memMirrorDisc.position.set(7.2, 0.05, -2.5);
+  memoryGroup.add(memMirrorDisc);
+
+  const memTrialSpots = [
+    { x: -7.2, z: -2.5, color: 0x70f2d2 },
+    { x: 7.2, z: -2.5, color: 0xb5d6ff },
+    { x: -5.4, z: -10.8, color: 0xffd56b },
+    { x: 5.4, z: -10.8, color: 0xd09cff },
+  ];
+  const memOrbGeo = trackGeo(new THREE.OctahedronGeometry(0.45, 1));
+  const memTrialOrbs: THREE.Mesh[] = memTrialSpots.map((sp) => {
+    const gy = groundHeightAt(sp.x, sp.z, 'memory');
+    const orbMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: sp.color,
+        emissive: sp.color,
+        emissiveIntensity: 0.95,
+        roughness: 0.18,
+      }),
+    );
+    const orb = new THREE.Mesh(memOrbGeo, orbMat);
+    orb.position.set(sp.x, gy + 1.15, sp.z);
+    memoryGroup.add(orb);
+    return orb;
+  });
+
+  const memUspokhRig = createPavutinModel(textures, true, 'uspokh');
+  memUspokhRig.root.position.set(0, groundHeightAt(0, -12.8, 'memory') + 0.02, -12.8);
+  memUspokhRig.root.rotation.y = 0;
+  memoryGroup.add(memUspokhRig.root);
+
+  // -------------------------------------------------------------------------
+  // EXPANSION 4 VISTA: White Comet & Winter Canopy
+  // -------------------------------------------------------------------------
+  const winIceMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xd9f2ff,
+      emissive: 0x3b78a8,
+      emissiveIntensity: 0.32,
+      roughness: 0.12,
+      metalness: 0.18,
+      transparent: true,
+      opacity: 0.86,
+      clearcoat: 1.0,
+    }),
+  );
+  const winCometGroup = new THREE.Group();
+  const winCometCore = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(2.1, 18, 14)),
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        emissive: 0xc2eeff,
+        emissiveIntensity: 1.9,
+        roughness: 0.1,
+        fog: false,
+      }),
+    ),
+  );
+  const winCometTail = new THREE.Mesh(
+    trackGeo(new THREE.ConeGeometry(2.6, 15.0, 14, 1, true)),
+    trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x9fdcff,
+        transparent: true,
+        opacity: 0.28,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        fog: false,
+      }),
+    ),
+  );
+  winCometTail.position.set(5.4, 3.6, -1.5);
+  winCometTail.rotation.z = -1.05;
+  winCometGroup.add(winCometCore, winCometTail);
+  winCometGroup.position.set(-11.5, 18.0, -42.0);
+  winterGroup.add(winCometGroup);
+
+  const winSpireGeo = trackGeo(new THREE.ConeGeometry(0.42, 3.2, 6));
+  for (let i = 0; i < 8; i++) {
+    const a = ((i + 0.5) / 8) * Math.PI * 2;
+    const rx = Math.cos(a) * 14.2;
+    const rz = -5.5 + Math.sin(a) * 12.6;
+    if (rz > 1.5 && Math.abs(rx) < 5.5) continue;
+    const sp = new THREE.Mesh(winSpireGeo, winIceMat);
+    sp.position.set(rx, groundHeightAt(rx, rz, 'winter') + 1.5, rz);
+    winterGroup.add(sp);
+  }
+
+  const winBrazierSpots = [
+    { x: -6.8, z: -1.8 },
+    { x: 6.8, z: -2.4 },
+    { x: 0.0, z: -8.8 },
+  ];
+  const winBrazierGlowMats: THREE.MeshStandardMaterial[] = winBrazierSpots.map((sp) => {
+    const gy = groundHeightAt(sp.x, sp.z, 'winter');
+    const bowl = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.56, 0.34, 0.45, 8)),
+      uhPillarMat,
+    );
+    bowl.position.set(sp.x, gy + 0.32, sp.z);
+    winterGroup.add(bowl);
+
+    const coalMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffd07a,
+        emissive: 0xff7b1c,
+        emissiveIntensity: 1.6,
+        roughness: 0.2,
+      }),
+    );
+    const coals = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.42, 10, 8)), coalMat);
+    coals.scale.set(1, 0.58, 1);
+    coals.position.set(sp.x, gy + 0.56, sp.z);
+    const bLight = new THREE.PointLight(0xff9c42, 2.1, 8.2, 2);
+    bLight.position.set(sp.x, gy + 1.05, sp.z);
+    winterGroup.add(coals, bLight);
+    return coalMat;
+  });
+
+  const winCrownSpots = [
+    { x: 0.0, z: -15.6 },
+    { x: 4.8, z: -12.4 },
+    { x: 0.0, z: -9.6 },
+    { x: -4.8, z: -12.4 },
+  ];
+  const winCrownRing = new THREE.Mesh(
+    trackGeo(new THREE.TorusGeometry(4.8, 0.08, 8, 36)),
+    winIceMat,
+  );
+  winCrownRing.rotation.x = Math.PI / 2;
+  winCrownRing.position.set(0, groundHeightAt(0, -12.4, 'winter') + 0.14, -12.5);
+  winterGroup.add(winCrownRing);
+
+  const winCrownStarMeshes: THREE.Mesh[] = winCrownSpots.map((sp) => {
+    const gy = groundHeightAt(sp.x, sp.z, 'winter');
+    const sMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x99d9ff,
+        emissive: 0x3b86ff,
+        emissiveIntensity: 0.65,
+        roughness: 0.16,
+      }),
+    );
+    const star = new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.42, 0)), sMat);
+    star.position.set(sp.x, gy + 1.25, sp.z);
+    winterGroup.add(star);
+    return star;
+  });
+
+  const winUpdraftHelices: THREE.Mesh[] = [
+    { x: -3.4, z: -5.4 },
+    { x: 3.4, z: -5.4 },
+  ].map((sp) => {
+    const gy = groundHeightAt(sp.x, sp.z, 'winter');
+    const hx = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(1.15, 0.045, 6, 22)),
+      trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xb6ecff,
+          transparent: true,
+          opacity: 0.45,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      ),
+    );
+    hx.rotation.x = Math.PI / 2;
+    hx.position.set(sp.x, gy + 1.4, sp.z);
+    winterGroup.add(hx);
+    return hx;
+  });
+
   // Pooled Dynamic Rain Streaks (200 InstancedMesh streaks scaled by quality tier, visible in rainy/stormy weather)
   const rainDropGeo = trackGeo(new THREE.PlaneGeometry(0.024, 0.72));
   const rainDropMat = trackMat(
@@ -8571,6 +11057,10 @@ export function createForestWorld(
     thicketGroup,
     fortressGroup,
     skyGroup,
+    greenhouseGroup,
+    underhiveGroup,
+    memoryGroup,
+    winterGroup,
     windmillBlades,
     mowerRig,
     bootShadowDiscs,
@@ -8587,6 +11077,18 @@ export function createForestWorld(
     zereshkiMeshes,
     shadowCoreMesh,
     moonStarsBurst,
+    ghPrismMeshes,
+    ghVerzilLantern,
+    uhVentMeshes,
+    uhAraneaRig,
+    uhQueenRoot,
+    memUspokhRig,
+    memTrialOrbs,
+    memMirrorDisc,
+    winBrazierGlowMats,
+    winCrownStarMeshes,
+    winCometGroup,
+    winUpdraftHelices,
   };
 
   let activeRealmState: ActRealm = 'hollow';
@@ -8596,15 +11098,35 @@ export function createForestWorld(
     thicketGroup.visible = realm === 'thicket';
     fortressGroup.visible = realm === 'fortress';
     skyGroup.visible = realm === 'sky';
+    greenhouseGroup.visible = realm === 'greenhouse';
+    underhiveGroup.visible = realm === 'underhive';
+    memoryGroup.visible = realm === 'memory';
+    winterGroup.visible = realm === 'winter';
+
+    const isExpansionRealm =
+      realm === 'greenhouse' ||
+      realm === 'underhive' ||
+      realm === 'memory' ||
+      realm === 'winter';
+    const showHollowScenery = !isExpansionRealm;
+    for (let hi = 0; hi < hollowOnlyVisuals.length; hi++) {
+      hollowOnlyVisuals[hi].visible = showHollowScenery;
+    }
+
     const showHollowPond = realm === 'hollow';
     pondWaterMesh.visible = showHollowPond;
     pondMistInst.visible = showHollowPond;
     pondRipplesInst.visible = showHollowPond;
     pondFireflyLight.visible = showHollowPond;
 
+    const showCelestialMoon = realm !== 'underhive' && realm !== 'fortress';
+    moonMesh.visible = showCelestialMoon;
+    moonHalo.visible = showCelestialMoon;
+    moonBeamsGroup.visible = showCelestialMoon;
+
     anchors.forEach((a, idx) => {
       const aRealm = a.realm ?? 'hollow';
-      const show = aRealm === 'hollow' || aRealm === realm;
+      const show = isExpansionRealm ? aRealm === realm : aRealm === 'hollow' || aRealm === realm;
       dummy.position.set(a.position.x, a.position.y - 0.015, a.position.z);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(show ? 0.88 : 0, show ? 1.32 : 0, show ? 0.88 : 0);
@@ -8727,6 +11249,10 @@ export function createForestWorld(
     thicketGroup,
     fortressGroup,
     skyGroup,
+    greenhouseGroup,
+    underhiveGroup,
+    memoryGroup,
+    winterGroup,
     terrainManager.group,
   ]);
   const isDynamicObject = (obj: THREE.Object3D): boolean => {
@@ -8799,6 +11325,8 @@ export function createForestWorld(
       uspokh.dispose?.();
       livingUspokhRig.dispose?.();
       araneaRig.dispose?.();
+      uhAraneaRig.dispose?.();
+      memUspokhRig.dispose?.();
       nettleLeafInstances.dispose();
       fernInstances.dispose();
       windStreaksInst.dispose();

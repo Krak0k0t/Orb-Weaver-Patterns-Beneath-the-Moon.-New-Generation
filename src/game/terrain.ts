@@ -162,6 +162,102 @@ export const REALM_TERRAIN_CONFIGS: Record<ActRealm, RealmTerrainConfig> = {
       wetShore: [0.34, 0.46, 0.66],
     },
   },
+  greenhouse: {
+    seed: 733823,
+    noiseScale: 0.028,
+    amplitude: 0.68,
+    octaves: 3,
+    lacunarity: 2.02,
+    gain: 0.46,
+    baseY: 0.0,
+    maxSlopeAmp: 0.8,
+    treeDensity: 4,
+    rockDensity: 2,
+    stumpDensity: 2,
+    grassDensity: 46,
+    birchRatio: 0.35,
+    fogHex: 0x0a171c,
+    fogDensity: 0.02,
+    palette: {
+      grass: [0.68, 0.88, 0.76],
+      moss: [0.58, 0.82, 0.72],
+      soil: [0.54, 0.6, 0.64],
+      stone: [0.64, 0.72, 0.78],
+      wetShore: [0.48, 0.68, 0.74],
+    },
+  },
+  underhive: {
+    seed: 845917,
+    noiseScale: 0.03,
+    amplitude: 0.0,
+    octaves: 3,
+    lacunarity: 2.0,
+    gain: 0.45,
+    baseY: 0.0,
+    maxSlopeAmp: 0.22,
+    treeDensity: 0,
+    rockDensity: 0,
+    stumpDensity: 0,
+    grassDensity: 0,
+    birchRatio: 0.0,
+    fogHex: 0x140b1d,
+    fogDensity: 0.023,
+    palette: {
+      grass: [0.56, 0.42, 0.64],
+      moss: [0.48, 0.68, 0.62],
+      soil: [0.42, 0.32, 0.48],
+      stone: [0.52, 0.44, 0.58],
+      wetShore: [0.46, 0.62, 0.7],
+    },
+  },
+  memory: {
+    seed: 912463,
+    noiseScale: 0.034,
+    amplitude: 0.82,
+    octaves: 3,
+    lacunarity: 2.04,
+    gain: 0.46,
+    baseY: 0.0,
+    maxSlopeAmp: 0.9,
+    treeDensity: 5,
+    rockDensity: 3,
+    stumpDensity: 1,
+    grassDensity: 22,
+    birchRatio: 0.62,
+    fogHex: 0x090b22,
+    fogDensity: 0.02,
+    palette: {
+      grass: [0.52, 0.62, 0.88],
+      moss: [0.48, 0.72, 0.92],
+      soil: [0.36, 0.42, 0.62],
+      stone: [0.58, 0.64, 0.86],
+      wetShore: [0.42, 0.54, 0.84],
+    },
+  },
+  winter: {
+    seed: 987641,
+    noiseScale: 0.028,
+    amplitude: 0.92,
+    octaves: 3,
+    lacunarity: 2.02,
+    gain: 0.46,
+    baseY: 0.0,
+    maxSlopeAmp: 0.95,
+    treeDensity: 7,
+    rockDensity: 4,
+    stumpDensity: 2,
+    grassDensity: 18,
+    birchRatio: 0.86,
+    fogHex: 0x0c172a,
+    fogDensity: 0.019,
+    palette: {
+      grass: [0.9, 0.95, 1.0],
+      moss: [0.8, 0.89, 0.98],
+      soil: [0.68, 0.76, 0.88],
+      stone: [0.76, 0.83, 0.94],
+      wetShore: [0.66, 0.8, 0.94],
+    },
+  },
 };
 
 /**
@@ -209,6 +305,21 @@ export const QUEST_FLATTEN_PADS_BY_REALM: Record<ActRealm, readonly QuestFlatten
     // Inner playfield stays grounded at y=0 under shared anchors/boulders while outer hills roll gently
     { x: 0.0, z: -4.0, targetY: 0.0, flatRadius: 20.0, blendRadius: 32.0 },
   ],
+  greenhouse: [
+    { x: 0.0, z: -5.5, targetY: 0.0, flatRadius: 15.0, blendRadius: 24.0 },
+  ],
+  underhive: [
+    { x: 0.0, z: -5.0, targetY: 0.0, flatRadius: 21.0, blendRadius: 30.0 },
+  ],
+  memory: [
+    { x: 0.0, z: -6.0, targetY: 0.0, flatRadius: 16.0, blendRadius: 25.0 },
+  ],
+  winter: [
+    { x: 0.0, z: 1.5, targetY: 0.0, flatRadius: 5.0, blendRadius: 11.0 },
+    { x: -6.8, z: -1.8, targetY: 0.14, flatRadius: 3.4, blendRadius: 9.5 },
+    { x: 6.8, z: -2.4, targetY: 0.14, flatRadius: 3.4, blendRadius: 9.5 },
+    { x: 0.0, z: -12.0, targetY: 0.28, flatRadius: 7.2, blendRadius: 14.0 },
+  ],
 };
 
 /**
@@ -248,6 +359,13 @@ export const PROTECTED_CLEARINGS_BY_REALM: Record<ActRealm, readonly ClearingCir
   ],
   fortress: [{ x: 0.0, z: -3.0, radius: 28.0 }],
   sky: [{ x: 0.0, z: -4.0, radius: 19.0 }],
+  greenhouse: [{ x: 0.0, z: -5.5, radius: 17.5 }],
+  underhive: [{ x: 0.0, z: -5.0, radius: 28.0 }],
+  memory: [{ x: 0.0, z: -6.0, radius: 17.0 }],
+  winter: [
+    { x: 0.0, z: -4.5, radius: 11.0 },
+    { x: 0.0, z: -12.4, radius: 9.2 },
+  ],
 };
 
 export function mulberry32(seed: number): () => number {
@@ -317,13 +435,44 @@ export function fbm2D(
   return norm > 0 ? sum / norm : 0;
 }
 
-function applyQuestFlattenPads(
+interface PreparedFlattenPad extends QuestFlattenPad {
+  flatRadiusSq: number;
+  blendRadiusSq: number;
+  invBlendSpan: number;
+}
+
+function prepareFlattenPads(pads: readonly QuestFlattenPad[]): readonly PreparedFlattenPad[] {
+  return pads.map((p) => ({
+    ...p,
+    flatRadiusSq: p.flatRadius * p.flatRadius,
+    blendRadiusSq: p.blendRadius * p.blendRadius,
+    invBlendSpan: 1 / Math.max(0.001, p.blendRadius - p.flatRadius),
+  }));
+}
+
+const PREPARED_FLATTEN_PADS_BY_REALM: Record<ActRealm, readonly PreparedFlattenPad[]> = {
+  hollow: prepareFlattenPads(QUEST_FLATTEN_PADS_BY_REALM.hollow),
+  fields: prepareFlattenPads(QUEST_FLATTEN_PADS_BY_REALM.fields),
+  thicket: prepareFlattenPads(QUEST_FLATTEN_PADS_BY_REALM.thicket),
+  fortress: prepareFlattenPads(QUEST_FLATTEN_PADS_BY_REALM.fortress),
+  sky: prepareFlattenPads(QUEST_FLATTEN_PADS_BY_REALM.sky),
+  greenhouse: prepareFlattenPads(QUEST_FLATTEN_PADS_BY_REALM.greenhouse),
+  underhive: prepareFlattenPads(QUEST_FLATTEN_PADS_BY_REALM.underhive),
+  memory: prepareFlattenPads(QUEST_FLATTEN_PADS_BY_REALM.memory),
+  winter: prepareFlattenPads(QUEST_FLATTEN_PADS_BY_REALM.winter),
+};
+
+const _padBlendOut = {
+  maxWeight: 0,
+  targetY: 0,
+};
+
+function evaluateQuestFlattenPads(
   x: number,
   z: number,
-  baseHeight: number,
-  pads: readonly QuestFlattenPad[],
-): number {
-  let h = baseHeight;
+  pads: readonly PreparedFlattenPad[],
+  out: typeof _padBlendOut,
+): void {
   let maxWeight = 0;
   let weightedTarget = 0;
   let weightSum = 0;
@@ -333,13 +482,16 @@ function applyQuestFlattenPads(
     const dx = x - p.x;
     const dz = z - p.z;
     const dSq = dx * dx + dz * dz;
-    const bR = p.blendRadius;
-    if (dSq >= bR * bR) continue;
-    const d = Math.sqrt(dSq);
-    const w =
-      d <= p.flatRadius
-        ? 1
-        : 1 - smoothstep01((d - p.flatRadius) / Math.max(0.001, bR - p.flatRadius));
+    if (dSq >= p.blendRadiusSq) continue;
+
+    let w: number;
+    if (dSq <= p.flatRadiusSq) {
+      w = 1;
+    } else {
+      const d = Math.sqrt(dSq);
+      w = 1 - smoothstep01((d - p.flatRadius) * p.invBlendSpan);
+    }
+
     if (w > 0) {
       if (w > maxWeight) maxWeight = w;
       weightedTarget += p.targetY * w;
@@ -347,37 +499,45 @@ function applyQuestFlattenPads(
     }
   }
 
-  if (weightSum > 0) {
-    const targetY = weightedTarget / weightSum;
-    h = h + (targetY - h) * maxWeight;
-  }
-  return h;
+  out.maxWeight = maxWeight;
+  out.targetY = weightSum > 0 ? weightedTarget / weightSum : 0;
 }
 
 function sampleRawTerrainSurface(x: number, z: number, realm: ActRealm): number {
   const cfg = REALM_TERRAIN_CONFIGS[realm];
-  if (realm === 'fortress') {
-    const r = Math.hypot(x, z + 3.0);
-    if (r <= 24) return 0;
+  if (realm === 'fortress' || realm === 'underhive') {
+    const dz = z + 3.0;
+    const rSq = x * x + dz * dz;
+    if (rSq <= 576) return 0; // 24^2
+    const r = Math.sqrt(rSq);
     const wallT = smoothstep01((r - 24) / 14);
     const n = fbm2D(x * cfg.noiseScale, z * cfg.noiseScale, cfg.seed, 3, 2.0, 0.45);
     return wallT * (1.2 + n * 0.45);
   }
 
-  const n = fbm2D(
-    x * cfg.noiseScale,
-    z * cfg.noiseScale,
-    cfg.seed,
-    cfg.octaves,
-    cfg.lacunarity,
-    cfg.gain,
-  );
-  // Gentle micro soil variation without harsh spikes
-  const micro = valueNoise2D(x * 0.16, z * 0.16, cfg.seed + 7919) * 0.055;
-  let h = cfg.baseY + n * cfg.amplitude + micro;
+  const pads = PREPARED_FLATTEN_PADS_BY_REALM[realm];
+  evaluateQuestFlattenPads(x, z, pads, _padBlendOut);
 
-  // Apply ~10m quest flattening pads
-  h = applyQuestFlattenPads(x, z, h, QUEST_FLATTEN_PADS_BY_REALM[realm]);
+  let h: number;
+  if (_padBlendOut.maxWeight >= 1) {
+    // When strictly inside a quest flatten pad (weight === 1), raw fbm/micro noise cancels out completely
+    h = _padBlendOut.targetY;
+  } else {
+    const n = fbm2D(
+      x * cfg.noiseScale,
+      z * cfg.noiseScale,
+      cfg.seed,
+      cfg.octaves,
+      cfg.lacunarity,
+      cfg.gain,
+    );
+    // Gentle micro soil variation without harsh spikes
+    const micro = valueNoise2D(x * 0.16, z * 0.16, cfg.seed + 7919) * 0.055;
+    h = cfg.baseY + n * cfg.amplitude + micro;
+    if (_padBlendOut.maxWeight > 0) {
+      h += (_padBlendOut.targetY - h) * _padBlendOut.maxWeight;
+    }
+  }
 
   if (realm === 'hollow') {
     // Preserve exact Hollow ("Ложина") & shallow left forest pool for POND_WATER_Y (-0.36)
@@ -467,16 +627,20 @@ export function terrainVertexColor(
 
   // Wet shore darkening near hollow pond rim or fields ditch
   if (realm === 'hollow') {
-    const pondDist = Math.hypot((x + 10.2) / 6.2, (z + 0.6) / 8.2);
-    if (pondDist < 1.25) {
+    const px = (x + 10.2) / 6.2;
+    const pz = (z + 0.6) / 8.2;
+    if (px * px + pz * pz < 1.5625) {
       const wetBlend = Math.max(0, Math.min(1, (POND_WATER_SURFACE_Y + 0.44 - height) / 0.68));
       r += (pal.wetShore[0] - r) * wetBlend;
       g += (pal.wetShore[1] - g) * wetBlend;
       b += (pal.wetShore[2] - b) * wetBlend;
     }
   } else if (realm === 'fields') {
-    const ditchDist = Math.hypot(x + 11.5, z - 6.2);
-    if (ditchDist < 4.8) {
+    const dx = x + 11.5;
+    const dz = z - 6.2;
+    const ditchDistSq = dx * dx + dz * dz;
+    if (ditchDistSq < 23.04) {
+      const ditchDist = Math.sqrt(ditchDistSq);
       const wetBlend = (1 - ditchDist / 4.8) * 0.68;
       r += (pal.wetShore[0] - r) * wetBlend;
       g += (pal.wetShore[1] - g) * wetBlend;

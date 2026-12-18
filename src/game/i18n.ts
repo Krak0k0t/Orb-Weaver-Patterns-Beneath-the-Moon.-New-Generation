@@ -251,6 +251,20 @@ export interface TranslationBundle {
   zereshkiLabel: string;
   releaseWaspBtn: string;
   soundStringHint: string;
+  ghPrismsLabel: string;
+  ghClueFoundTag: string;
+  uhVentsLabel: string;
+  uhQueenCalmLabel: string;
+  uhAraneaChargedTag: string;
+  uhPactBtn: string;
+  uhSealBtn: string;
+  memTrialsLabel: string;
+  winFrostLabel: string;
+  winWarmthTag: string;
+  winBraziersLabel: string;
+  winCrownStarsLabel: string;
+  expansionChroniclesTitle: string;
+  continueActVCta: string;
 
   // Accessibility & Organic UI
   tabAccessibility: string;
@@ -402,6 +416,13 @@ const EN: TranslationBundle = {
     nest_queen: 'Wasp Nest · Queen Tier',
     sky_canopy: 'Cloud Canopy',
     lunar_tear: 'The Torn Moon',
+    greenhouse_yard: 'Mill Courtyard',
+    greenhouse_glass: 'Moonlit Glasshouse',
+    underhive_roots: 'Mycelial Catacombs',
+    underhive_throne: 'Underhive Throne',
+    memory_sanctum: 'Dreaming Root Mandala',
+    winter_ridge: 'Frosted Wind-Ridge',
+    winter_crown: 'Winter Canopy Crown',
   },
 
   speakers: {
@@ -441,6 +462,10 @@ const EN: TranslationBundle = {
       title: 'Chapter 6 · Field Pattern & Traitor',
       detail: 'Collect 4 Field Pattern shards, unmask False-Fly with a Fan-Veil (5), and repel Khryazh-Syakaya at the Mill.',
     },
+    ch6b_greenhouse: {
+      title: 'Glasshouse · Prisms & Verzil Trail',
+      detail: 'Inspect the giant’s boot clue in the yard and align all 3 rotating Dew Prisms (E) inside the Moonlit Glasshouse.',
+    },
     ch7_dark_thicket: {
       title: 'Chapter 7 · Songs in the Dark Thicket',
       detail: 'Navigate pitch darkness by plucking singing violin-strands (E) and find living Elder Uspokh.',
@@ -464,6 +489,26 @@ const EN: TranslationBundle = {
     ch12_shadow_finale: {
       title: 'Chapter 12 · The Sky Shadow',
       detail: 'Follow Fear-compass radar to 5 corrupted Zereshek knots, unweave each, then cast and let go of the Last Stitch!',
+    },
+    ch13_hive_catacombs: {
+      title: 'Act V · Mycelial Catacombs',
+      detail: 'Muffle all 3 humming Hive Vents (E) quietly and charge Double-Silk Snares at Aranea’s shrine.',
+    },
+    ch14_queen_rebellion: {
+      title: 'Act V · Uprising of Khryap-Khryapovna',
+      detail: 'Calm the awakened Queen with Snares at the Throne Loom, then decide: Silken Pact or Seal the Hive.',
+    },
+    ch15_uspokh_memory: {
+      title: 'Memory Hollow · Four Ancient Echoes',
+      detail: 'Complete all 4 Pattern Trials around the Mirror-Water mandala (E) to awaken Elder Uspokh’s youth memory.',
+    },
+    ch16_white_comet: {
+      title: 'White Comet · Thaw & Thermal Sail',
+      detail: 'Warm Pavutin beside glowing Amber Braziers (E) and ride thermal updrafts on your Silk Sail.',
+    },
+    ch17_winter_crown: {
+      title: 'Winter Canopy · Crown of Four Realms',
+      detail: 'Weave all 4 Realm Crown Stars beneath the White Comet (E) to turn glacial glare into warm winter calm.',
     },
     epilogue: {
       title: 'Epilogue · The Moon Dawns Calm',
@@ -562,6 +607,40 @@ const EN: TranslationBundle = {
     guardian_resonance_progress: 'New geometric harmony joined the Hollow ({count}/{total} distinct patterns).',
     guardian_resonance_complete: 'Guardians’ Pattern Resonance complete! +{amount} silk & −15% lasting fear tremor.',
     verzil_trample_web: 'A giant boot crushed your low ground web! Spin higher above grass level next time.',
+    gh_enter: 'Moonlight refracts through brass-ribbed glass behind the Old Mill. Align 3 Dew Prisms and check the giant boot print.',
+    gh_prism_aligned: 'Dew Prism focused into a silver beam!',
+    gh_prism_lit: 'Dew Prism aligned ({count}/{total})! Refracted moonbeams hum across the glasshouse.',
+    gh_all_prisms: 'All 3 Dew Prisms aligned! Rainbow moon-dew bathes the glasshouse and restores the Mill’s quiet prism.',
+    gh_verzil_clue: 'A lost copper lantern beside the giant boot print—even False-Fly’s pale trail drifts from these cold glass panes!',
+    gh_false_fly_trail: 'Pale spores trace False-Fly’s flight back toward the Shadow cleft.',
+    gh_complete: 'Glasshouse prisms tuned and Verzil’s clue logged—the Mill’s quiet archive shines again.',
+    uh_enter: 'Root pillars pulse deep beneath Snag Hollow. Muffle 3 echoing Hive Vents before approaching Queen Khryap-Khryapovna.',
+    uh_vent_muffled: 'Hive Vent wrapped in silencing silk ({count}/{total})! The catacombs grow hush.',
+    uh_throne_enter: 'All Hive Vents muffled! Visit Aranea’s shrine for Double-Silk Snares, then calm the awakened Queen.',
+    uh_aranea_snare: 'Aranea braids your silk into Double-Silk Snares! Your weaving now calms Khryap-Khryapovna twice as gently.',
+    uh_snare_progress: 'Soft snare threads settle around Khryap-Khryapovna’s crown ({count}% calm). Keep weaving gently!',
+    uh_queen_calmed: 'Khryap-Khryapovna lowers her wings at last: “Speak, eight-legged weaver—a Silken Pact, or seal our deep roots?”',
+    uh_ending_pact: 'Silken Pact forged! Beneath oak roots, wasps and weavers share moon-dew peace.',
+    uh_ending_seal: 'The deep root gate is gently sealed in silver silk—the Hollow above sleeps undisturbed.',
+    mem_enter: 'Silver mirror-water hums inside Elder Uspokh’s dreaming root hollow. Awaken all 4 ancient Pattern Echoes!',
+    mem_trial_wind: 'Vortex Wind Pillar resonates—remembering how Uspokh first read crosswinds!',
+    mem_trial_mirror: 'Mirror-Water Pillar gleams—reflecting every thread back as clear sight!',
+    mem_trial_violin: 'Violin Pillar sings—every taut silk strand tuned like an ancient bowstring!',
+    mem_trial_air: 'Airborne Decoy Pillar shimmers—Uspokh’s loftiest leap preserved in light!',
+    mem_wind_done: 'Trial of Twelve Winds awakened! Dual-Anchor Echo grows stronger.',
+    mem_mirror_done: 'Trial of Mirror-Water awakened! Your silk reflects moonlight twice as far.',
+    mem_violin_done: 'Trial of the Singing Violin awakened! Threads sing before danger strikes.',
+    mem_air_done: 'Trial of Airborne Echo awakened! Your leap leaves phantom shimmer behind.',
+    mem_all_done: 'All 4 ancient trials echoed! Elder Uspokh smiles in youth: “The Dual-Anchor Echo is yours.”',
+    mem_complete: 'Uspokh’s Dreaming Hollow blooms whole—+8 silk refund & quicker Echo recharge unlocked.',
+    win_enter: 'A blazing White Comet sweeps over the frosted ridge! Stay warm near Amber Braziers and weave the Canopy Crown.',
+    win_brazier_warm: 'Amber embers melt the rime from your spinnerets! Ride rising thermals upward with your Silk Sail.',
+    win_frost_warning: 'Biting frost stiffens your joints! Step close to a glowing Amber Brazier before climbing higher.',
+    win_updraft_soar: 'Warm brazier thermals catch your Silk Sail—Pavutin spirals effortlessly toward the comet stars!',
+    win_crown_ready: 'The frosted air warms enough to climb! Weave the 4 Crown Stars beneath the White Comet.',
+    win_crown_star: 'Winter Crown Star braided ({count}/{total}) across the canopy!',
+    win_comet_peace: 'All four realms join beneath the White Comet! Warm silver calm thaws the winter night.',
+    win_complete: 'Winter Canopy Crown shines bright above Snag Hollow!',
   },
 
   pauseTitle: 'Paused',
@@ -708,6 +787,31 @@ const EN: TranslationBundle = {
     sky_leaf_west: 'Cloud Shelter Leaf W',
     sky_leaf_east: 'Cloud Shelter Leaf E',
     lunar_seam_center: 'Lunar Tear Seam',
+    gh_yard_gate: 'Greenhouse Brass Gate',
+    gh_prism_west: 'Dew Prism West',
+    gh_prism_east: 'Dew Prism East',
+    gh_arch_center: 'Glasshouse Brass Arch',
+    gh_prism_apex: 'Dew Prism Apex',
+    uh_root_gate: 'Mycelial Gate',
+    uh_vent_a: 'Hive Vent West',
+    uh_vent_b: 'Hive Vent East',
+    uh_vent_c: 'Hive Vent Crown',
+    uh_shrine: 'Silken Pact Shrine',
+    uh_queen_altar: 'Rebellion Throne Loom',
+    mem_gate: 'Dreaming Root Gate',
+    mem_wind: 'Vortex Wind Pillar',
+    mem_mirror: 'Mirror-Water Pillar',
+    mem_violin: 'Singing Violin Pillar',
+    mem_air: 'Airborne Decoy Pillar',
+    mem_core: 'Mandala Heart',
+    win_gate: 'Frosted Birch Threshold',
+    win_brazier_a: 'West Amber Brazier',
+    win_brazier_b: 'East Amber Brazier',
+    win_brazier_c: 'Hearth Amber Brazier',
+    win_crown_n: 'Crown Star · Sky',
+    win_crown_e: 'Crown Star · Thicket',
+    win_crown_s: 'Crown Star · Hollow',
+    win_crown_w: 'Crown Star · Fields',
   },
 
   tabOverview: 'Overview',
@@ -894,6 +998,30 @@ const EN: TranslationBundle = {
       title: 'The Last Stitch Released',
       body: 'Pavutin released the final thread—and the Moon herself caught it, turning the dark Shadow core into quiet stars.',
     },
+    exp_greenhouse_prisms: {
+      title: 'Dew Prisms of the Brass Glasshouse',
+      body: 'Behind the Old Mill, three rotating glasshouse prisms gathered scattered moonlight back into clear spectrums.',
+    },
+    exp_greenhouse_verzil: {
+      title: 'Boot Print & Copper Lantern',
+      body: 'Beside crushed glass stood Verzil’s forgotten copper lantern—and pale False-Fly spores leading out toward the Shadow cleft.',
+    },
+    exp_underhive_vents: {
+      title: 'Muffling the Mycelial Vents',
+      body: 'Deep beneath Snag Hollow, silencing silk around three buzzing hive vents quieted the catacombs before the Queen awoke.',
+    },
+    exp_underhive_rebellion: {
+      title: 'Crown Beneath Oak Roots',
+      body: 'With Aranea’s Double-Silk Snares, Pavutin stilled Queen Khryap-Khryapovna’s uprising and sealed the fate of the Underhive.',
+    },
+    exp_memory_trials: {
+      title: 'Youth of Elder Uspokh',
+      body: 'Four ancient trial pillars around Mirror-Water taught Pavutin the Dual-Anchor Echo first spun in Uspokh’s youth.',
+    },
+    exp_winter_comet: {
+      title: 'Crown Beneath the White Comet',
+      body: 'Guided by Amber Braziers and thermal updrafts, Pavutin wove all four realm stars into a warm Winter Canopy.',
+    },
   },
   greatPatternsTitle: 'Five Great Patterns',
   greatPatternNames: [
@@ -911,6 +1039,10 @@ const EN: TranslationBundle = {
     act3: 'Act III · Fortress',
     act4: 'Act IV · Moon',
     epilogue: 'Epilogue',
+    greenhouse: 'Glasshouse',
+    underhive: 'Act V · Underhive',
+    memory: 'Uspokh’s Echo',
+    winter: 'White Comet',
   },
   weatherRainy: 'Rainy Drizzle',
   weatherStormy: 'Lightning Gale',
@@ -930,6 +1062,20 @@ const EN: TranslationBundle = {
   zereshkiLabel: 'Zereshek Knots',
   releaseWaspBtn: 'Release wasp gently',
   soundStringHint: 'Stand still or pluck strands (E) to echo the dark thicket',
+  ghPrismsLabel: 'Prisms',
+  ghClueFoundTag: 'Clue ✓',
+  uhVentsLabel: 'Vents',
+  uhQueenCalmLabel: 'Queen Calm',
+  uhAraneaChargedTag: 'Double Snare ✓',
+  uhPactBtn: 'Forge Silken Pact',
+  uhSealBtn: 'Seal Deep Hive',
+  memTrialsLabel: 'Echo Trials',
+  winFrostLabel: 'Frost',
+  winWarmthTag: 'Brazier Warmth',
+  winBraziersLabel: 'Braziers',
+  winCrownStarsLabel: 'Crown',
+  expansionChroniclesTitle: 'Chronicles of Expansion Realms',
+  continueActVCta: 'Continue to Act V · Underhive',
 
   tabAccessibility: 'Accessibility',
   uiScaleLabel: 'UI & Font Scale',
@@ -1205,6 +1351,13 @@ const RU: TranslationBundle = makeBundle({
     nest_queen: 'Осиная Твердыня · Матричин ярус',
     sky_canopy: 'Небесный Ярус',
     lunar_tear: 'Штопина на Луне',
+    greenhouse_yard: 'Двор у Мельницы',
+    greenhouse_glass: 'Лунная Теплица',
+    underhive_roots: 'Мицелиевые Катакомбы',
+    underhive_throne: 'Подземный Трон Улья',
+    memory_sanctum: 'Мандала Памяти Успоха',
+    winter_ridge: 'Заиндевелый Хребет',
+    winter_crown: 'Зимний Полог-Венец',
   },
 
   speakers: {
@@ -1244,6 +1397,10 @@ const RU: TranslationBundle = makeBundle({
       title: 'Глава 6 · Узор Второй и предатель',
       detail: 'Собери 4 части Полевого Узора, разоблачи Муху-Ложную Веером (5) и отбей набег Хряж-Сякой.',
     },
+    ch6b_greenhouse: {
+      title: 'Теплица · Призмы и след Верзилы',
+      detail: 'Изучи улику сапога во дворе и настрой 3 вращающиеся Росяные Призмы (E) под стеклянным сводом.',
+    },
     ch7_dark_thicket: {
       title: 'Глава 7 · Прощай, комара!',
       detail: 'В кромешной тьме перебирай звенящие как скрипка нити (E) и отыщи живого Успоха.',
@@ -1267,6 +1424,26 @@ const RU: TranslationBundle = makeBundle({
     ch12_shadow_finale: {
       title: 'Глава 12 · Финал: Тень Небосвода',
       detail: 'По компасу дрожи найди и расплети 5 Зерешек, затем брось Последний стежок и отпусти нить!',
+    },
+    ch13_hive_catacombs: {
+      title: 'Акт V · Подземный Улей',
+      detail: 'Заглуши 3 гудящих хода улья (E) и заряди Двойную Ловушку у алтаря Аранеи.',
+    },
+    ch14_queen_rebellion: {
+      title: 'Акт V · Восстание Хряп-Хряповны',
+      detail: 'Усмири проснувшуюся Матку у Тронного Стана (E) и выбери исход: Шёлковый Пакт или Запечатать Улей.',
+    },
+    ch15_uspokh_memory: {
+      title: 'Дупло Памяти · Эхо Прежних Плетух',
+      detail: 'Пройди 4 древних испытания вокруг Зеркальной воды (E), чтобы пробудить юность Успоха.',
+    },
+    ch16_white_comet: {
+      title: 'Белая Комета · Жар и Восходящий Парус',
+      detail: 'Согревайся у Янтарных Жаровен (E) и взмывай по тёплому потоку на Шёлковом Парусе.',
+    },
+    ch17_winter_crown: {
+      title: 'Зимний Полог · Венец Четырёх Краёв',
+      detail: 'Сплети 4 Звезды Венца под лучом Белой Кометы (E), чтобы согреть лесную ночь.',
     },
     epilogue: {
       title: 'Эпилог · Луна дневает',
@@ -1365,6 +1542,40 @@ const RU: TranslationBundle = makeBundle({
     guardian_resonance_progress: 'Новая форма узора зазвенела в Логе ({count}/{total} видов).',
     guardian_resonance_complete: 'Резонанс Хранителей Узоров завершён! +{amount} шёлка и −15% страха навсегда.',
     verzil_trample_web: 'Сапог верзилы растоптал низкую паутину! Плети выше травы и стропильных корней.',
+    gh_enter: 'За Старой Мельницей лунный свет преломляется в медных сводах Теплицы. Настрой 3 Росяные Призмы и осмотри след сапога.',
+    gh_prism_aligned: 'Росяная Призма поймала и сфокусировала лунный луч!',
+    gh_prism_lit: 'Росяная Призма настроена ({count}/{total})! Радужные лучи звенят под стеклом.',
+    gh_all_prisms: 'Все 3 Росяные Призмы сошлись в один серебряный фокус! Теплица за Мельницей озарена чистой росой.',
+    gh_verzil_clue: 'Забытый медный фонарь у следа сапога Верзилы — от этих холодных стёкол тянется бледный след Мухи-Ложной!',
+    gh_false_fly_trail: 'Бледная пыльца выдаёт путь Мухи-Ложной в сторону Теневой прорехи.',
+    gh_complete: 'Призмы Теплицы настроены и улика Верзилы раскрыта.',
+    uh_enter: 'Под Коряжным Логом бьют корни Подземного Улья. Заглуши 3 гудящих вентиляционных хода, прежде чем будить Матку.',
+    uh_vent_muffled: 'Ход улья окутан глушильным шёлком ({count}/{total})! Катакомбы стихают.',
+    uh_throne_enter: 'Все ходы заглушены! Заряди Двойную Ловушку у алтаря Аранеи и усмири восставшую Хряп-Хряповну.',
+    uh_aranea_snare: 'Аранея вплела серебро в твои нити — Двойная Ткань-Ловушка успокаивает Матку вдвое мягче!',
+    uh_snare_progress: 'Мягкие нити ложатся вокруг короны Хряп-Хряповны ({count}% покоя). Продолжай!',
+    uh_queen_calmed: 'Хряп-Хряповна опускает крылья: «Говори, восьминогий ткач — Шёлковый Пакт или запечатаешь глубокий улей?»',
+    uh_ending_pact: 'Шёлковый Пакт заключён! Осы подземелья и ткачи Лога разделили ночной покой.',
+    uh_ending_seal: 'Глубокий улей мягко запечатан серебряным пологом — Коряжный Лог наверху спит спокойно.',
+    mem_enter: 'В Дупле Памяти Успоха поёт Зеркальная вода. Пробуди все 4 эха прежних плетух!',
+    mem_trial_wind: 'Испытание Вихря пробудилось — дыхание Двенадцати Ветров помнит твои лапки!',
+    mem_trial_mirror: 'Испытание Зеркальной воды сияет — нити отражают луну яснее кристалла!',
+    mem_trial_violin: 'Испытание Скрипки звенит — каждая нить звучит точно по ноте!',
+    mem_trial_air: 'Испытание Воздушного Эха взметнулось — память прыжков живёт в серебре!',
+    mem_wind_done: 'Свет Двенадцати Ветров ожил! Двойное Эхо-чуть усилилось.',
+    mem_mirror_done: 'Зеркальная вода запомнила узор! Силуэт эха держится дольше.',
+    mem_violin_done: 'Скрипичная струна отозвалась в корнях! Эхо слышит каждый взмах крыльев.',
+    mem_air_done: 'Воздушная петля замкнулась! Лётное эхо сплелось с твоей тенью.',
+    mem_all_done: 'Все 4 испытания пройдены! Молодой Успох кивает из глади: «Двойной Эхо-Якорь теперь твой».',
+    mem_complete: 'Дупло Памяти расцвело: возврат шёлка и быстрый откат Эха навсегда с тобой.',
+    win_enter: 'Над заиндевелым хребтом пылает Белая Комета! Согревайся у Янтарных Жаровен и сплети Зимний Венец.',
+    win_brazier_warm: 'Янтарный жар растопил иней на прядках! Раскрывай Парус над тёплым столбом воздуха.',
+    win_frost_warning: 'Лютый иней сковывает лапки! Срочно подойди к тёплой Янтарной Жаровне.',
+    win_updraft_soar: 'Тёплый восходящий поток подхватил Шёлковый Парус — Павутин взмывает к хвосту Кометы!',
+    win_crown_ready: 'Жаровни отогрели хребет! Сплети все 4 Звезды Венца Четырёх Краёв.',
+    win_crown_star: 'Звезда Зимнего Венца вплетена ({count}/{total}) под сиянием Кометы!',
+    win_comet_peace: 'Все четыре края леса соединились в Зимнем Венце! Белая Комета согрела морозную ночь.',
+    win_complete: 'Венец Четырёх Краёв сияет над Коряжным Логом!',
   },
 
   pauseTitle: 'Пауза',
@@ -1499,6 +1710,31 @@ const RU: TranslationBundle = makeBundle({
     sky_leaf_west: 'Небесный лист-укрытие (З)',
     sky_leaf_east: 'Небесный лист-укрытие (В)',
     lunar_seam_center: 'Шов на Штопине Луны',
+    gh_yard_gate: 'Медные ворота Теплицы',
+    gh_prism_west: 'Росяная призма (Запад)',
+    gh_prism_east: 'Росяная призма (Восток)',
+    gh_arch_center: 'Свод Теплицы',
+    gh_prism_apex: 'Вершинная призма',
+    uh_root_gate: 'Корневые врата улья',
+    uh_vent_a: 'Ход улья (Запад)',
+    uh_vent_b: 'Ход улья (Восток)',
+    uh_vent_c: 'Верхний свод-ход',
+    uh_shrine: 'Алтарь Шёлкового Пакта',
+    uh_queen_altar: 'Тронный стан восстания',
+    mem_gate: 'Врата Дупла Памяти',
+    mem_wind: 'Столп Вихря',
+    mem_mirror: 'Столп Зеркальной воды',
+    mem_violin: 'Столп Скрипичной нити',
+    mem_air: 'Столп Воздушного эха',
+    mem_core: 'Сердце Мандалы',
+    win_gate: 'Заиндевелый порог',
+    win_brazier_a: 'Западная Янтарная Жаровня',
+    win_brazier_b: 'Восточная Янтарная Жаровня',
+    win_brazier_c: 'Сердечная Жаровня',
+    win_crown_n: 'Звезда Венца · Небо',
+    win_crown_e: 'Звезда Венца · Чаща',
+    win_crown_s: 'Звезда Венца · Лог',
+    win_crown_w: 'Звезда Венца · Поля',
   },
 
   tabOverview: 'Обзор',
@@ -1752,6 +1988,30 @@ const RU: TranslationBundle = makeBundle({
       title: 'Последний стежок отпущен',
       body: 'Когда пять зерешек были расплетены, Павутин бросил нить и отпустил — и сама Луна поймала её, обратив Тень в звёзды.',
     },
+    exp_greenhouse_prisms: {
+      title: 'Росяные призмы Теплицы',
+      body: 'За Старой Мельницей три вращающиеся призмы вновь собрали лунный свет под медным и стеклянным сводом.',
+    },
+    exp_greenhouse_verzil: {
+      title: 'Сапог Верзилы и медный фонарь',
+      body: 'Возле разбитого стекла остались отпечаток сапога, фонарь двуногого и след пыльцы Мухи-Ложной.',
+    },
+    exp_underhive_vents: {
+      title: 'Заглушка мицелиевых ходов',
+      body: 'Глубоко под Коряжным Логом тихий шёлк окутал три гудящих хода улья до пробуждения Матки.',
+    },
+    exp_underhive_rebellion: {
+      title: 'Судьба Подземного Улья',
+      body: 'С Двойной Ловушкой Аранеи Павутин утихомирил восстание Хряп-Хряповны и выбрал судьбу подземного гнезда.',
+    },
+    exp_memory_trials: {
+      title: 'Юность Старого Успоха',
+      body: 'Четыре столпа вокруг Зеркальной воды открыли тайну Двойного Эхо-Якоря из юности самого Успоха.',
+    },
+    exp_winter_comet: {
+      title: 'Венец под Белой Кометой',
+      body: 'Согревшись у Янтарных Жаровен и поднявшись на тёплом ветру, Павутин сплёл Зимний Венец Четырёх Краёв.',
+    },
   },
   greatPatternsTitle: 'Пять Великих Узоров',
   greatPatternNames: [
@@ -1769,6 +2029,10 @@ const RU: TranslationBundle = makeBundle({
     act3: 'Акт III · Гнездо',
     act4: 'Акт IV · Луна',
     epilogue: 'Эпилог',
+    greenhouse: 'Теплица',
+    underhive: 'Акт V · Улей',
+    memory: 'Дупло Памяти',
+    winter: 'Белая Комета',
   },
   weatherRainy: 'Дождик',
   weatherStormy: 'Гроза и молнии',
@@ -1788,6 +2052,20 @@ const RU: TranslationBundle = makeBundle({
   zereshkiLabel: 'Зерешки Тени',
   releaseWaspBtn: 'Отпустить осу с честью',
   soundStringHint: 'Перебирай нити (E) в темноте — они поют как скрипки',
+  ghPrismsLabel: 'Призмы',
+  ghClueFoundTag: 'Улика ✓',
+  uhVentsLabel: 'Ходы',
+  uhQueenCalmLabel: 'Покой Матки',
+  uhAraneaChargedTag: 'Двойная сеть ✓',
+  uhPactBtn: 'Шёлковый Пакт',
+  uhSealBtn: 'Запечатать Улей',
+  memTrialsLabel: 'Испытания',
+  winFrostLabel: 'Иней',
+  winWarmthTag: 'Тепло жаровни',
+  winBraziersLabel: 'Жаровни',
+  winCrownStarsLabel: 'Венец',
+  expansionChroniclesTitle: 'Хроники Новых Краёв и Сказаний',
+  continueActVCta: 'Перейти в Акт V · Подземный Улей',
 
   tabAccessibility: 'Доступность',
   uiScaleLabel: 'Масштаб UI и шрифта',

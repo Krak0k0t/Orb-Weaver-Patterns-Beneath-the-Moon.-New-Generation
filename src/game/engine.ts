@@ -28,6 +28,7 @@ import {
 import {
   ALL_FLY_SPECIES,
   ANCHOR_INTERACT_RADIUS,
+  applyUnderhiveEnding,
   BASE_MAX_SILK,
   CAMPAIGN_CHRONICLE_IDS,
   canBearingStrandHold,
@@ -40,10 +41,13 @@ import {
   computeCh3StepState,
   computeCameraShakeOffset,
   computeCombatStanceBlend,
+  computeDualAnchorEchoBonus,
   computeDynamicCameraFov,
   computeEffectiveMaxSilk,
   computeEnvironmentLightEnvelope,
+  computeExpansionChronicles,
   computeFearState,
+  computeFrostMoveScale,
   computeIdleTapPulse,
   computeMacroFocusDistance,
   computeMoonBudFearDampening,
@@ -63,17 +67,21 @@ import {
   computeTerrainSlopeAngles,
   computeUnlockedLoreIds,
   computeWaspRelativeBearingDeg,
+  computeWinterSailUpdraft,
   createInitialCaughtSpecies,
   createPatternRecord,
   detectLocationZone,
   DIFFICULTY_CONFIGS,
   distance3D,
+  EXPANSION_CHRONICLE_IDS,
   FIELD_DITCH_POS,
   FIELD_SHARD_IDS,
   findVerzilTrampledPatternIds,
   getActForChapter,
   getRealmForChapter,
   getUnlockedPatterns,
+  GREENHOUSE_PRISM_SPOTS,
+  GREENHOUSE_VERZIL_CLUE_POS,
   groundHeightAt,
   INITIAL_ACOUSTIC_TRIAL,
   INITIAL_ACT2_STATE,
@@ -82,15 +90,20 @@ import {
   INITIAL_ARCHIVE_QUEST,
   INITIAL_DEW_QUEST,
   INITIAL_ECHO_QUEST,
+  INITIAL_GREENHOUSE_STATE,
   INITIAL_GUARDIAN_QUEST,
+  INITIAL_MEMORY_STATE,
   INITIAL_MOON_BUDS_STATE,
   INITIAL_MOTH_MEMORY,
   INITIAL_PATTERN_MEMORY,
   INITIAL_ROOT_CACHE_QUEST,
   INITIAL_SILK_ECHO,
   INITIAL_SILK_RESONANCE,
+  INITIAL_UNDERHIVE_STATE,
+  INITIAL_WINTER_STATE,
   isOverPondWater,
   isWaspSnaredInWeb,
+  MEMORY_TRIAL_SPOTS,
   MOON_BUD_SPOTS,
   MOTH_COCOON_SPOTS,
   PATTERN_SPECS,
@@ -111,13 +124,16 @@ import {
   stepDewQuest,
   stepEchoQuestOnLure,
   stepFalseFlyUnmask,
+  stepGreenhousePrism,
   stepGuardianResonanceQuest,
   stepHitstopTimeScale,
   stepLastStitchRelease,
+  stepMemoryTrial,
   stepMoonBuds,
   stepMothMemoryQuest,
   stepMowerBoss,
   stepPatternDurability,
+  stepQueenRebellion,
   stepQueenSleepNoise,
   stepQueenSleepRitual,
   stepRainAndWetness,
@@ -126,9 +142,17 @@ import {
   stepSilkEcho,
   stepSilkResonance,
   stepStormSkyHazard,
+  stepUnderhiveVent,
   stepWaspAI,
   stepWebDewRegeneration,
+  stepWinterCrownStar,
+  stepWinterFrostThermal,
   triggerSilkResonance,
+  UNDERHIVE_QUEEN_POS,
+  UNDERHIVE_SHRINE_POS,
+  UNDERHIVE_VENT_SPOTS,
+  WINTER_BRAZIER_SPOTS,
+  WINTER_CROWN_STAR_SPOTS,
   ZERESHKI_ANCHORS,
   type AcousticTrialStepResult,
   type CameraShakeOffset,
@@ -152,6 +176,7 @@ import {
   type TerrainSlopeAngles,
   type WaspAIStepResult,
   type WebDewRegenResult,
+  type WinterFrostStepResult,
 } from './rules';
 import { REALM_TERRAIN_CONFIGS } from './terrain';
 import { formatPromptText, getTranslations } from './i18n';
@@ -195,11 +220,14 @@ import type {
   GameScreenState,
   GlossaryTermId,
   GraphicsQuality,
+  GreenhouseState,
   GuardianResonanceQuestState,
   HudSnapshot,
   LocationZone,
+  MemoryTrialState,
   MoonBudsState,
   MothMemoryState,
+  ObstacleCollider,
   PatternMemoryState,
   PatternShape,
   RadarBlip,
@@ -210,6 +238,7 @@ import type {
   SuspendedBattleState,
   TutorialOverlayData,
   TutorialOverlayId,
+  UnderhiveState,
   UserSettings,
   Vec3,
   WaspState,
@@ -217,6 +246,7 @@ import type {
   WhisperId,
   WhisperKind,
   WhisperParams,
+  WinterCanopyState,
   WorldPromptData,
   WovenPattern,
 } from './types';
@@ -252,6 +282,9 @@ const _v4 = new THREE.Vector3();
 const _camTarget = new THREE.Vector3();
 const _camDesired = new THREE.Vector3();
 const _dummy = new THREE.Object3D();
+const _windBasisEls = new THREE.Matrix4()
+  .makeRotationFromEuler(new THREE.Euler(0.18, -0.26, 0.04))
+  .elements;
 const _upAxis = new THREE.Vector3(0, 1, 0);
 const _quat = new THREE.Quaternion();
 const _targetWorldPos = new THREE.Vector3();
@@ -313,6 +346,8 @@ const _biomechOut: SpiderBiomechanicsOutput = {
   browTilt: 0,
   sailFlex: 0,
   parryArc: 0,
+  abdomenYawLag: 0,
+  abdomenRollLag: 0,
 };
 const _npcKinInput: NpcKinematicsInput = {
   elapsed: 0,
@@ -596,6 +631,25 @@ const _airWakeOut: NearMissAirWakeResult = {
   clothWake: 0,
   cameraTraumaFloor: 0,
 };
+const _camBounds = {
+  minX: -42,
+  maxX: 42,
+  minZ: -42,
+  maxZ: 28,
+};
+const _dynFovInput = {
+  baseFov: 50,
+  isSprinting: false,
+  isDashing: false,
+  isSailGliding: false,
+  reducedEffects: false,
+};
+const _ch2CompleteInput = {
+  chapter: 'prologue' as ChapterPhase,
+  hasGrapple: false,
+  waspState: 'absent' as WaspState,
+  departedElapsedSec: 0,
+};
 const MOON_BUD_Y = MOON_BUD_SPOTS.map((s) => groundHeightAt(s.x, s.z));
 const ROOT_CACHE_Y = ROOT_CACHE_SPOTS.map((s) => groundHeightAt(s.x, s.z));
 const MOTH_COCOON_Y = MOTH_COCOON_SPOTS.map((s) => groundHeightAt(s.x, s.z));
@@ -606,11 +660,31 @@ const FIELD_SHARD_SPOTS = [
   { id: FIELD_SHARD_IDS[3], x: -9.5, z: 3.8 },
 ] as const;
 const FIELD_SHARD_Y = FIELD_SHARD_SPOTS.map((s) => groundHeightAt(s.x, s.z, 'fields'));
+const WASP_PERCH_Y = groundHeightAt(3.8, -5.5);
+const WASP_PATROL_CENTER_CH2_Y = groundHeightAt(3.5, -4.5);
+const WASP_PATROL_CENTER_CH3_Y = groundHeightAt(6.5, -8.5);
 const CAMPAIGN_CHRONICLE_SET = new Set<string>(CAMPAIGN_CHRONICLE_IDS);
+const EXPANSION_CHRONICLE_SET = new Set<string>(EXPANSION_CHRONICLE_IDS);
 const FALLBACK_FLY_POOL = ALL_FLY_SPECIES.slice(0, 4);
 const EMPTY_RADAR_BLIPS: RadarBlip[] = [];
+const EMPTY_COLLIDERS: ObstacleCollider[] = [];
 const NETTLE_RADAR_IDS = Array.from({ length: 16 }, (_, i) => `nettle-${i}`);
 const ZERESH_RADAR_IDS = Array.from({ length: 5 }, (_, i) => `zeresh_${i}`);
+const WINTER_UPDRAFT_SPOTS = [
+  { x: -3.4, z: -5.4 },
+  { x: 3.4, z: -5.4 },
+] as const;
+const _winterFrostParams = {
+  state: { ...INITIAL_WINTER_STATE, braziersLit: [false, false, false] as [boolean, boolean, boolean], crownStarsWoven: [false, false, false, false] as [boolean, boolean, boolean, boolean] },
+  nearBrazier: false,
+  weather: 'calm' as WeatherState,
+  windStrength: 0.2,
+  dt: 0,
+};
+const _winterFrostOut: WinterFrostStepResult = {
+  next: { ...INITIAL_WINTER_STATE, braziersLit: [false, false, false], crownStarsWoven: [false, false, false, false] },
+  frostWarningTriggered: false,
+};
 
 export class OrbWeaverEngine {
   private container: HTMLElement;
@@ -721,6 +795,8 @@ export class OrbWeaverEngine {
   private currentMoveSpeed = 0;
   private prevSpiderYaw = Math.PI;
   private smoothedYawRate = 0;
+  private smoothedAbdomenYawLag = 0;
+  private smoothedAbdomenRollLag = 0;
   private smoothedTerrainPitch = 0;
   private smoothedTerrainRoll = 0;
 
@@ -753,6 +829,8 @@ export class OrbWeaverEngine {
   private waspPostDiveCooldown = 0;
   private waspHitInvulnTimer = 0;
   private waspWebSlowTimer = 0;
+  private lastWaspWingEmissiveHex = -1;
+  private lastWaspShadowHex = -1;
   private calmRegenTimer = 0;
   private dewRegenAccumulator = 0;
   private shownStillStealthHint = false;
@@ -768,6 +846,12 @@ export class OrbWeaverEngine {
   private targetSporesInst!: THREE.InstancedMesh;
   private targetSporeGeo!: THREE.BufferGeometry;
   private targetSporeMat!: THREE.MeshStandardMaterial;
+  private lastTargetSporeHex = -1;
+  private lastBeaconVisualStates: number[] = [-1, -1, -1, -1];
+  private lastCh3BeaconsVisible: boolean | null = null;
+  private lastLunarTearEmissive = -1;
+  private lastUspokhSilkEmissive = -1;
+  private lastAnchorDewEmissive = -1;
   private overlayShadersWarmed = false;
 
   private strands: SilkStrand[] = [];
@@ -839,6 +923,22 @@ export class OrbWeaverEngine {
       boolean,
     ],
   };
+  private greenhouseState: GreenhouseState = {
+    ...INITIAL_GREENHOUSE_STATE,
+    prismsAligned: [...INITIAL_GREENHOUSE_STATE.prismsAligned] as [boolean, boolean, boolean],
+  };
+  private underhiveState: UnderhiveState = {
+    ...INITIAL_UNDERHIVE_STATE,
+    ventsMuffled: [...INITIAL_UNDERHIVE_STATE.ventsMuffled] as [boolean, boolean, boolean],
+  };
+  private memoryState: MemoryTrialState = { ...INITIAL_MEMORY_STATE };
+  private winterState: WinterCanopyState = {
+    ...INITIAL_WINTER_STATE,
+    braziersLit: [...INITIAL_WINTER_STATE.braziersLit] as [boolean, boolean, boolean],
+    crownStarsWoven: [...INITIAL_WINTER_STATE.crownStarsWoven] as [boolean, boolean, boolean, boolean],
+  };
+  private winterUpdraftHintShown = false;
+  private frostWarningShown = false;
   private moonBudBloomVisuals: number[] = MOON_BUD_SPOTS.map(() => 0);
   private nearMoonBudCalm = false;
   private lastFloraCounts: [number, number, number] = [-1, -1, -1];
@@ -864,7 +964,11 @@ export class OrbWeaverEngine {
   private lastLorePackedB = -1;
   private lastLoreFlags = -1;
   private cachedUnlockedLoreIds: string[] = [];
-  private lastPromptFormatKey = '';
+  private lastPromptKind = '';
+  private lastPromptTargetId = '';
+  private lastPromptLang = '';
+  private lastPromptBindPrimary = '';
+  private lastPromptBindSecondary = '';
   private lastPromptFormattedText = '';
   private lastPromptFormattedAccent: WorldPromptData['accent'] = 'default';
   private lastDatasetVals = {
@@ -893,6 +997,10 @@ export class OrbWeaverEngine {
   private lastGroundSampleZ = Number.NaN;
   private lastGroundSampleRealm: ActRealm | '' = '';
   private cachedPavutinGroundY = 0;
+  private lastCamAnchorGroundX = Number.NaN;
+  private lastCamAnchorGroundZ = Number.NaN;
+  private lastCamAnchorGroundRealm: ActRealm | '' = '';
+  private cachedCamAnchorGroundY = 0;
   private shownNonBearingHint = false;
   private prevNearAnchorId: string | null = null;
   private tutorialOverlay: TutorialOverlayData | null = null;
@@ -964,6 +1072,8 @@ export class OrbWeaverEngine {
     group?: THREE.Object3D;
     centerX?: number;
     centerZ?: number;
+    lastDurFactor?: number;
+    lastVisible?: boolean;
   }[] = [];
 
   constructor(
@@ -1768,24 +1878,28 @@ export class OrbWeaverEngine {
     const leftHeld = isAnyBindingHeld(this.keys, b, 'moveLeft');
     const rightHeld = isAnyBindingHeld(this.keys, b, 'moveRight');
 
-    const targetPos2D = this.currentTarget
-      ? (this.currentTarget.getWorldPosition(_targetWorldPos),
-        { x: _targetWorldPos.x, z: _targetWorldPos.z })
-      : null;
-    const dashLoc = computeWowCameraAndMovementStep({
-      camYaw: this.camYaw,
-      spiderYaw: this.spiderYaw,
-      spiderPos: { x: this.spiderPos.x, z: this.spiderPos.z },
-      targetPos: targetPos2D,
-      isLeftMouseDown: this.isLeftMouseDown,
-      isRightMouseDown: this.isRightMouseDown,
-      moveForwardHeld: fwdHeld,
-      moveBackwardHeld: bwdHeld,
-      moveLeftHeld: leftHeld,
-      moveRightHeld: rightHeld,
-      touchMoveVec: { x: this.touchMoveVec.x, y: this.touchMoveVec.y },
-      dt: 0.016,
-    });
+    let hasDashTarget = false;
+    if (this.currentTarget) {
+      this.currentTarget.getWorldPosition(_targetWorldPos);
+      _wowTargetPos2D.x = _targetWorldPos.x;
+      _wowTargetPos2D.z = _targetWorldPos.z;
+      hasDashTarget = true;
+    }
+    _wowSpiderPos2D.x = this.spiderPos.x;
+    _wowSpiderPos2D.z = this.spiderPos.z;
+    _wowTouchVec.x = this.touchMoveVec.x;
+    _wowTouchVec.y = this.touchMoveVec.y;
+    _wowInput.camYaw = this.camYaw;
+    _wowInput.spiderYaw = this.spiderYaw;
+    _wowInput.targetPos = hasDashTarget ? _wowTargetPos2D : null;
+    _wowInput.isLeftMouseDown = this.isLeftMouseDown;
+    _wowInput.isRightMouseDown = this.isRightMouseDown;
+    _wowInput.moveForwardHeld = fwdHeld;
+    _wowInput.moveBackwardHeld = bwdHeld;
+    _wowInput.moveLeftHeld = leftHeld;
+    _wowInput.moveRightHeld = rightHeld;
+    _wowInput.dt = 0.016;
+    const dashLoc = computeWowCameraAndMovementStep(_wowInput, _wowOut);
 
     if (dashLoc.moveScale > 0.05) {
       this.dashDir.set(dashLoc.moveDirX, dashLoc.moveDirZ);
@@ -1795,7 +1909,7 @@ export class OrbWeaverEngine {
       const awayZ = this.spiderPos.z - this.waspPos.z;
       const sideX = -awayZ + awayX * 0.45;
       const sideZ = awayX + awayZ * 0.45;
-      const norm = Math.hypot(sideX, sideZ) || 1;
+      const norm = Math.sqrt(sideX * sideX + sideZ * sideZ) || 1;
       this.dashDir.set(sideX / norm, sideZ / norm);
     } else {
       this.dashDir.set(Math.sin(this.spiderYaw), Math.cos(this.spiderYaw));
@@ -1809,6 +1923,9 @@ export class OrbWeaverEngine {
     this.dashIFrameTimer = 0.36;
     this.fencingTimer = 0.56;
     this.spiderSquashY = 0.84;
+    if (!this.settings.reducedEffects) {
+      this.trauma = Math.min(1, this.trauma + 0.14);
+    }
     this.sound.playDash();
     this.burstMotes(this.spiderPos, 10, 0.24);
     this.pushHud(true);
@@ -1828,7 +1945,7 @@ export class OrbWeaverEngine {
       ),
       this.spiderPos.z + Math.cos(this.camYaw) * horiz,
     );
-    resolveObstacleCollisions(this.camPos, 0.46, this.world.colliders, {
+    resolveObstacleCollisions(this.camPos, 0.46, this.getActiveColliders(), {
       minX: -42,
       maxX: 42,
       minZ: -42,
@@ -2042,6 +2159,25 @@ export class OrbWeaverEngine {
           boolean,
         ],
       },
+      greenhouseState: {
+        ...this.greenhouseState,
+        prismsAligned: [...this.greenhouseState.prismsAligned] as [boolean, boolean, boolean],
+      },
+      underhiveState: {
+        ...this.underhiveState,
+        ventsMuffled: [...this.underhiveState.ventsMuffled] as [boolean, boolean, boolean],
+      },
+      memoryState: { ...this.memoryState },
+      winterState: {
+        ...this.winterState,
+        braziersLit: [...this.winterState.braziersLit] as [boolean, boolean, boolean],
+        crownStarsWoven: [...this.winterState.crownStarsWoven] as [
+          boolean,
+          boolean,
+          boolean,
+          boolean,
+        ],
+      },
       elapsedSeconds: this.elapsedSeconds,
       prologueShattered: this.prologueShattered,
       tearbearerSpawned: this.tearbearerSpawned,
@@ -2236,6 +2372,46 @@ export class OrbWeaverEngine {
         boolean,
       ],
     };
+    this.greenhouseState = s.greenhouseState
+      ? {
+          ...s.greenhouseState,
+          prismsAligned: [...s.greenhouseState.prismsAligned] as [boolean, boolean, boolean],
+        }
+      : {
+          ...INITIAL_GREENHOUSE_STATE,
+          prismsAligned: [...INITIAL_GREENHOUSE_STATE.prismsAligned] as [boolean, boolean, boolean],
+        };
+    this.underhiveState = s.underhiveState
+      ? {
+          ...s.underhiveState,
+          ventsMuffled: [...s.underhiveState.ventsMuffled] as [boolean, boolean, boolean],
+        }
+      : {
+          ...INITIAL_UNDERHIVE_STATE,
+          ventsMuffled: [...INITIAL_UNDERHIVE_STATE.ventsMuffled] as [boolean, boolean, boolean],
+        };
+    this.memoryState = s.memoryState ? { ...s.memoryState } : { ...INITIAL_MEMORY_STATE };
+    this.winterState = s.winterState
+      ? {
+          ...s.winterState,
+          braziersLit: [...s.winterState.braziersLit] as [boolean, boolean, boolean],
+          crownStarsWoven: [...s.winterState.crownStarsWoven] as [
+            boolean,
+            boolean,
+            boolean,
+            boolean,
+          ],
+        }
+      : {
+          ...INITIAL_WINTER_STATE,
+          braziersLit: [...INITIAL_WINTER_STATE.braziersLit] as [boolean, boolean, boolean],
+          crownStarsWoven: [...INITIAL_WINTER_STATE.crownStarsWoven] as [
+            boolean,
+            boolean,
+            boolean,
+            boolean,
+          ],
+        };
 
     this.elapsedSeconds = s.elapsedSeconds;
     this.prologueShattered = s.prologueShattered;
@@ -2359,6 +2535,87 @@ export class OrbWeaverEngine {
       this.camPitch = 0.18;
       this.syncRealmEnvironment(true);
       this.setWhisper('moon', 'epilogue_peace', undefined, 9.0);
+    } else if (actId === 'greenhouse') {
+      this.chapter = 'ch6b_greenhouse';
+      this.hasGrapple = true;
+      this.prologueShattered = true;
+      this.silk = Math.max(diffCfg.initialSilk, 68);
+      this.patternMemory = {
+        totalWoven: 6,
+        shapesWoven: { triangle: 2, star: 1, circle: 1, decoy: 1, fan: 1, snare: 0 },
+        greatPatterns: [true, true, false, false, false],
+      };
+      this.moonRestored = 0.54;
+      this.spiderPos.set(0.0, groundHeightAt(0.0, 2.5, 'greenhouse'), 2.5);
+      this.camYaw = 0;
+      this.camPitch = 0.18;
+      this.syncRealmEnvironment(true);
+      this.spawnAmbientFly('false_fly', _vSpawn.set(-2.6, 1.5, -1.8));
+      this.spawnAmbientFly('dew_moth', _vSpawn.set(2.8, 1.8, -5.2));
+      this.setWhisper('pavutin', 'gh_enter', undefined, 8.5);
+    } else if (actId === 'underhive') {
+      this.chapter = 'ch13_hive_catacombs';
+      this.hasGrapple = true;
+      this.prologueShattered = true;
+      this.act3State.snareUnlocked = true;
+      this.act3State.araneaFreed = true;
+      this.act3State.queenDormantLulled = true;
+      this.act4State.moonCaughtThread = true;
+      this.act4State.shadowPhase = 'healed';
+      this.silk = Math.max(diffCfg.initialSilk, 86);
+      this.patternMemory = {
+        totalWoven: 16,
+        shapesWoven: { triangle: 5, star: 3, circle: 3, decoy: 1, fan: 2, snare: 2 },
+        greatPatterns: [true, true, true, true, true],
+      };
+      this.moonRestored = 1.0;
+      this.spiderPos.set(0.0, groundHeightAt(0.0, 3.2, 'underhive'), 3.2);
+      this.camYaw = 0;
+      this.camPitch = 0.2;
+      this.syncRealmEnvironment(true);
+      this.spawnAmbientFly('wax_borer', _vSpawn.set(-3.2, 1.6, -2.5));
+      this.spawnAmbientFly('mist_gnat', _vSpawn.set(3.4, 1.8, -4.0));
+      this.setWhisper('pavutin', 'uh_enter', undefined, 8.5);
+    } else if (actId === 'memory') {
+      this.chapter = 'ch15_uspokh_memory';
+      this.hasGrapple = true;
+      this.prologueShattered = true;
+      this.act3State.snareUnlocked = true;
+      this.act3State.araneaFreed = true;
+      this.silk = Math.max(diffCfg.initialSilk, 80);
+      this.patternMemory = {
+        totalWoven: 12,
+        shapesWoven: { triangle: 4, star: 3, circle: 2, decoy: 1, fan: 1, snare: 1 },
+        greatPatterns: [true, true, true, false, false],
+      };
+      this.moonRestored = 0.88;
+      this.spiderPos.set(0.0, groundHeightAt(0.0, 3.0, 'memory'), 3.0);
+      this.camYaw = 0;
+      this.camPitch = 0.2;
+      this.syncRealmEnvironment(true);
+      this.spawnAmbientFly('moon_midge', _vSpawn.set(-3.6, 1.8, -3.5));
+      this.spawnAmbientFly('tearbearer', _vSpawn.set(3.6, 1.9, -4.5));
+      this.setWhisper('uspokh', 'mem_enter', undefined, 8.5);
+    } else if (actId === 'winter') {
+      this.chapter = 'ch16_white_comet';
+      this.hasGrapple = true;
+      this.prologueShattered = true;
+      this.act3State.snareUnlocked = true;
+      this.act3State.araneaFreed = true;
+      this.silk = Math.max(diffCfg.initialSilk, 84);
+      this.patternMemory = {
+        totalWoven: 14,
+        shapesWoven: { triangle: 4, star: 3, circle: 3, decoy: 1, fan: 2, snare: 1 },
+        greatPatterns: [true, true, true, true, false],
+      };
+      this.moonRestored = 0.92;
+      this.spiderPos.set(0.0, groundHeightAt(0.0, 2.8, 'winter'), 2.8);
+      this.camYaw = 0;
+      this.camPitch = 0.18;
+      this.syncRealmEnvironment(true);
+      this.spawnAmbientFly('storm_beetle', _vSpawn.set(-3.8, 1.9, -3.8));
+      this.spawnAmbientFly('moon_midge', _vSpawn.set(3.8, 2.0, -4.5));
+      this.setWhisper('moon', 'win_enter', undefined, 8.5);
     }
     this.textures.updateMoonStitch(this.moonRestored);
     this.snapCameraAndRenderNow();
@@ -2549,8 +2806,10 @@ export class OrbWeaverEngine {
       );
       return;
     }
-    this.silk -= cost;
-    const cd = computeSilkEchoCooldown(this.echoQuest.completed);
+    const echoBonus = computeDualAnchorEchoBonus(this.memoryState);
+    this.silk = Math.min(this.maxSilk, this.silk - cost + echoBonus.echoSilkRefund);
+    const cd =
+      computeSilkEchoCooldown(this.echoQuest.completed) * echoBonus.cooldownReductionScale;
     this.echoState = {
       active: true,
       pos: { x: this.spiderPos.x, y: this.spiderPos.y, z: this.spiderPos.z },
@@ -2729,6 +2988,27 @@ export class OrbWeaverEngine {
         boolean,
       ],
     };
+    this.greenhouseState = {
+      ...INITIAL_GREENHOUSE_STATE,
+      prismsAligned: [...INITIAL_GREENHOUSE_STATE.prismsAligned] as [boolean, boolean, boolean],
+    };
+    this.underhiveState = {
+      ...INITIAL_UNDERHIVE_STATE,
+      ventsMuffled: [...INITIAL_UNDERHIVE_STATE.ventsMuffled] as [boolean, boolean, boolean],
+    };
+    this.memoryState = { ...INITIAL_MEMORY_STATE };
+    this.winterState = {
+      ...INITIAL_WINTER_STATE,
+      braziersLit: [...INITIAL_WINTER_STATE.braziersLit] as [boolean, boolean, boolean],
+      crownStarsWoven: [...INITIAL_WINTER_STATE.crownStarsWoven] as [
+        boolean,
+        boolean,
+        boolean,
+        boolean,
+      ],
+    };
+    this.winterUpdraftHintShown = false;
+    this.frostWarningShown = false;
     this.pendingChapterTransition = null;
     this.stormLightningTimer = 7.5;
     this.verzilBootTimer = 0;
@@ -2776,7 +3056,11 @@ export class OrbWeaverEngine {
     this.lastLoreChapter = '';
     this.lastLorePackedA = -1;
     this.lastPromptEmitTime = -1;
-    this.lastPromptFormatKey = '';
+    this.lastPromptKind = '';
+    this.lastPromptTargetId = '';
+    this.lastPromptLang = '';
+    this.lastPromptBindPrimary = '';
+    this.lastPromptBindSecondary = '';
     this.prevNearAnchorId = null;
     this.tutorialOverlay = null;
     this.tutorialGraceTimer = 0;
@@ -2785,8 +3069,19 @@ export class OrbWeaverEngine {
     this.moonBudsWasSettled = false;
     this.stormFlashTimer = 0;
     this.nearMissAirWake = 0;
+    this.smoothedAbdomenYawLag = 0;
+    this.smoothedAbdomenRollLag = 0;
     this.lastSlopeRealm = '';
     this.lastGroundSampleRealm = '';
+    this.lastCamAnchorGroundRealm = '';
+    this.lastWaspWingEmissiveHex = -1;
+    this.lastWaspShadowHex = -1;
+    this.lastTargetSporeHex = -1;
+    this.lastBeaconVisualStates.fill(-1);
+    this.lastCh3BeaconsVisible = null;
+    this.lastLunarTearEmissive = -1;
+    this.lastUspokhSilkEmissive = -1;
+    this.lastAnchorDewEmissive = -1;
   }
 
   private syncRealmEnvironment(force = false): void {
@@ -2866,8 +3161,24 @@ export class OrbWeaverEngine {
     this.pushHud(true);
   }
 
+  private isExpansionRealm(): boolean {
+    return (
+      this.currentRealm === 'greenhouse' ||
+      this.currentRealm === 'underhive' ||
+      this.currentRealm === 'memory' ||
+      this.currentRealm === 'winter'
+    );
+  }
+
+  private getActiveColliders(): ObstacleCollider[] {
+    return this.isExpansionRealm() ? EMPTY_COLLIDERS : this.world.colliders;
+  }
+
   private isAnchorActiveInRealm(anchor: AnchorNode): boolean {
     const r = anchor.realm ?? 'hollow';
+    if (this.isExpansionRealm()) {
+      return r === this.currentRealm;
+    }
     return r === 'hollow' || r === this.currentRealm;
   }
 
@@ -2897,14 +3208,17 @@ export class OrbWeaverEngine {
   private findNearestAnchor(maxDist = ANCHOR_INTERACT_RADIUS): AnchorNode | null {
     if (!this.world) return null;
     let best: AnchorNode | null = null;
-    let bestD = maxDist;
-    for (const a of this.world.anchors) {
+    let bestDistSq = maxDist * maxDist;
+    const sx = this.spiderPos.x;
+    const sz = this.spiderPos.z;
+    for (let i = 0; i < this.world.anchors.length; i++) {
+      const a = this.world.anchors[i];
       if (!this.isAnchorActiveInRealm(a)) continue;
-      const dx = a.position.x - this.spiderPos.x;
-      const dz = a.position.z - this.spiderPos.z;
-      const d = Math.hypot(dx, dz);
-      if (d < bestD) {
-        bestD = d;
+      const dx = a.position.x - sx;
+      const dz = a.position.z - sz;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
         best = a;
       }
     }
@@ -2914,14 +3228,18 @@ export class OrbWeaverEngine {
   private findNearestGrappleAnchor(): AnchorNode | null {
     if (!this.hasGrapple) return null;
     let best: AnchorNode | null = null;
-    let bestD = 12.5;
-    for (const a of this.world.anchors) {
+    let bestDistSq = 12.5 * 12.5;
+    const minDistSq = 2.2 * 2.2;
+    const sx = this.spiderPos.x;
+    const sz = this.spiderPos.z;
+    for (let i = 0; i < this.world.anchors.length; i++) {
+      const a = this.world.anchors[i];
       if (!a.isGrapplePoint || !this.isAnchorActiveInRealm(a)) continue;
-      const dx = a.position.x - this.spiderPos.x;
-      const dz = a.position.z - this.spiderPos.z;
-      const d = Math.hypot(dx, dz);
-      if (d > 2.2 && d < bestD) {
-        bestD = d;
+      const dx = a.position.x - sx;
+      const dz = a.position.z - sz;
+      const dSq = dx * dx + dz * dz;
+      if (dSq > minDistSq && dSq < bestDistSq) {
+        bestDistSq = dSq;
         best = a;
       }
     }
@@ -2938,6 +3256,10 @@ export class OrbWeaverEngine {
     this.grappleActive = true;
     this.grappleProgress = 0;
     this.shootRecoilTimer = 0.44;
+    this.spiderSquashY = 1.26;
+    if (!this.settings.reducedEffects) {
+      this.trauma = Math.min(1, this.trauma + 0.16);
+    }
     this.grappleStart.copy(this.spiderPos);
     this.grappleEnd.set(
       target.position.x,
@@ -3326,6 +3648,8 @@ export class OrbWeaverEngine {
   }
 
   private tryActSpecialInteract(): boolean {
+    const sx = this.spiderPos.x;
+    const sz = this.spiderPos.z;
     if (this.currentRealm === 'thicket' && this.chapter === 'ch7_dark_thicket') {
       const stringPts = [
         { x: -5.8, z: -5.5 },
@@ -3334,7 +3658,9 @@ export class OrbWeaverEngine {
       ];
       for (let i = 0; i < stringPts.length; i++) {
         const sp = stringPts[i];
-        if (Math.hypot(this.spiderPos.x - sp.x, this.spiderPos.z - sp.z) < 2.65) {
+        const dx = sx - sp.x;
+        const dz = sz - sp.z;
+        if (dx * dx + dz * dz < 2.65 * 2.65) {
           this.pluckThicketString(i);
           return true;
         }
@@ -3342,19 +3668,21 @@ export class OrbWeaverEngine {
     }
 
     if (this.currentRealm === 'fortress' && this.chapter === 'ch8_wasp_nest') {
-      if (
-        !this.act3State.araneaFreed &&
-        Math.hypot(this.spiderPos.x - 5.2, this.spiderPos.z - 2.4) < 2.85
-      ) {
-        this.rescueAraneaInNest();
-        return true;
+      if (!this.act3State.araneaFreed) {
+        const dx = sx - 5.2;
+        const dz = sz - 2.4;
+        if (dx * dx + dz * dz < 2.85 * 2.85) {
+          this.rescueAraneaInNest();
+          return true;
+        }
       }
-      if (
-        this.act3State.snareUnlocked &&
-        Math.hypot(this.spiderPos.x - 0.2, this.spiderPos.z + 13.2) < 3.4
-      ) {
-        this.releaseNearbySnaredWasp();
-        return true;
+      if (this.act3State.snareUnlocked) {
+        const dx = sx - 0.2;
+        const dz = sz + 13.2;
+        if (dx * dx + dz * dz < 3.4 * 3.4) {
+          this.releaseNearbySnaredWasp();
+          return true;
+        }
       }
     }
 
@@ -3362,7 +3690,7 @@ export class OrbWeaverEngine {
       if (
         this.act4State.lastStitchReady &&
         !this.act4State.moonCaughtThread &&
-        Math.hypot(this.spiderPos.x - 0, this.spiderPos.z + 11.5) < 3.6
+        sx * sx + (sz + 11.5) * (sz + 11.5) < 3.6 * 3.6
       ) {
         this.performLastStitchMoonCatch();
         return true;
@@ -3371,7 +3699,9 @@ export class OrbWeaverEngine {
         for (let zi = 0; zi < ZERESHKI_ANCHORS.length; zi++) {
           if (this.act4State.zereshkiUnwoven[zi]) continue;
           const zp = ZERESHKI_ANCHORS[zi];
-          if (Math.hypot(this.spiderPos.x - zp.x, this.spiderPos.z - zp.z) < 3.2) {
+          const dx = sx - zp.x;
+          const dz = sz - zp.z;
+          if (dx * dx + dz * dz < 3.2 * 3.2) {
             this.unweaveZereshekAt(zi as 0 | 1 | 2 | 3 | 4);
             return true;
           }
@@ -3379,7 +3709,306 @@ export class OrbWeaverEngine {
       }
     }
 
+    if (this.currentRealm === 'greenhouse') {
+      if (!this.greenhouseState.verzilClueFound) {
+        const dx = sx - GREENHOUSE_VERZIL_CLUE_POS.x;
+        const dz = sz - GREENHOUSE_VERZIL_CLUE_POS.z;
+        if (dx * dx + dz * dz < 2.8 * 2.8) {
+          this.inspectGreenhouseVerzilClue();
+          return true;
+        }
+      }
+      if (!this.activeThreadFrom) {
+        for (let pi = 0; pi < GREENHOUSE_PRISM_SPOTS.length; pi++) {
+          if (this.greenhouseState.prismsAligned[pi]) continue;
+          const sp = GREENHOUSE_PRISM_SPOTS[pi];
+          const dx = sx - sp.x;
+          const dz = sz - sp.z;
+          if (dx * dx + dz * dz < 2.85 * 2.85) {
+            this.alignGreenhousePrism(pi as 0 | 1 | 2);
+            return true;
+          }
+        }
+      }
+    }
+
+    if (this.currentRealm === 'underhive') {
+      if (!this.underhiveState.araneaSnareCharged) {
+        const dx = sx - UNDERHIVE_SHRINE_POS.x;
+        const dz = sz - UNDERHIVE_SHRINE_POS.z;
+        if (dx * dx + dz * dz < 3.1 * 3.1) {
+          this.chargeUnderhiveAraneaSnare();
+          return true;
+        }
+      }
+      if (!this.activeThreadFrom) {
+        for (let vi = 0; vi < UNDERHIVE_VENT_SPOTS.length; vi++) {
+          if (this.underhiveState.ventsMuffled[vi]) continue;
+          const vp = UNDERHIVE_VENT_SPOTS[vi];
+          const dx = sx - vp.x;
+          const dz = sz - vp.z;
+          if (dx * dx + dz * dz < 2.85 * 2.85) {
+            this.muffleUnderhiveVent(vi as 0 | 1 | 2);
+            return true;
+          }
+        }
+        if (this.underhiveState.queenCalmProgress < 1) {
+          const dx = sx - UNDERHIVE_QUEEN_POS.x;
+          const dz = sz - UNDERHIVE_QUEEN_POS.z;
+          if (dx * dx + dz * dz < 3.8 * 3.8) {
+            this.calmUnderhiveQueenWithSnare();
+            return true;
+          }
+        }
+      }
+    }
+
+    if (this.currentRealm === 'memory' && !this.activeThreadFrom) {
+      const trialEntries: Array<{
+        key: 'vortex' | 'mirror' | 'violin' | 'airborne';
+        done: boolean;
+        pos: Vec3;
+      }> = [
+        { key: 'vortex', done: this.memoryState.vortexTrialDone, pos: MEMORY_TRIAL_SPOTS.wind },
+        { key: 'mirror', done: this.memoryState.mirrorTrialDone, pos: MEMORY_TRIAL_SPOTS.mirror },
+        { key: 'violin', done: this.memoryState.violinTrialDone, pos: MEMORY_TRIAL_SPOTS.violin },
+        { key: 'airborne', done: this.memoryState.airborneTrialDone, pos: MEMORY_TRIAL_SPOTS.air },
+      ];
+      for (let ti = 0; ti < trialEntries.length; ti++) {
+        const tr = trialEntries[ti];
+        if (tr.done) continue;
+        const dx = sx - tr.pos.x;
+        const dz = sz - tr.pos.z;
+        if (dx * dx + dz * dz < 3.0 * 3.0) {
+          this.completeMemoryTrial(tr.key);
+          return true;
+        }
+      }
+    }
+
+    if (this.currentRealm === 'winter' && !this.activeThreadFrom) {
+      for (let bi = 0; bi < WINTER_BRAZIER_SPOTS.length; bi++) {
+        if (this.winterState.braziersLit[bi]) continue;
+        const bp = WINTER_BRAZIER_SPOTS[bi];
+        const dx = sx - bp.x;
+        const dz = sz - bp.z;
+        if (dx * dx + dz * dz < 3.0 * 3.0) {
+          this.lightWinterBrazier(bi as 0 | 1 | 2);
+          return true;
+        }
+      }
+      for (let ci = 0; ci < WINTER_CROWN_STAR_SPOTS.length; ci++) {
+        if (this.winterState.crownStarsWoven[ci]) continue;
+        const cp = WINTER_CROWN_STAR_SPOTS[ci];
+        const dx = sx - cp.x;
+        const dz = sz - cp.z;
+        if (dx * dx + dz * dz < 3.1 * 3.1) {
+          this.weaveWinterCrownStar(ci as 0 | 1 | 2 | 3);
+          return true;
+        }
+      }
+    }
+
     return false;
+  }
+
+  private alignGreenhousePrism(index: 0 | 1 | 2): void {
+    const res = stepGreenhousePrism(this.greenhouseState, index);
+    this.greenhouseState = res.next;
+    if (!res.newlyAligned) return;
+    this.silk = Math.min(this.maxSilk, this.silk + 10);
+    this.spiderSquashY = 1.18;
+    this.sound.playAnchorLockChime(this.greenhouseState.prismsAligned.filter(Boolean).length);
+    const sp = GREENHOUSE_PRISM_SPOTS[index];
+    this.burstMotes(_vBurst.set(sp.x, sp.y + 0.8, sp.z), 18, 0.28);
+    if (res.allDone) {
+      this.greenhouseState = {
+        ...this.greenhouseState,
+        completed: true,
+        mothNotesFound: Math.max(this.greenhouseState.mothNotesFound, 3),
+      };
+      this.sound.playLunarTriumph();
+      this.setWhisper('pavutin', 'gh_all_prisms', undefined, 8.0);
+    } else {
+      const done = this.greenhouseState.prismsAligned.filter(Boolean).length;
+      this.setWhisper('pavutin', 'gh_prism_lit', { count: done, total: 3 }, 5.5);
+    }
+    this.pushHud(true);
+  }
+
+  private inspectGreenhouseVerzilClue(): void {
+    if (this.greenhouseState.verzilClueFound) return;
+    const allPrisms = this.greenhouseState.prismsAligned.every(Boolean);
+    this.greenhouseState = {
+      ...this.greenhouseState,
+      verzilClueFound: true,
+      falseFlyTrailTracked: true,
+      mothNotesFound: Math.max(this.greenhouseState.mothNotesFound, 1),
+      completed: this.greenhouseState.completed || allPrisms,
+    };
+    this.silk = Math.min(this.maxSilk, this.silk + 12);
+    this.sound.playCacheDiscovered();
+    this.burstMotes(
+      _vBurst.set(GREENHOUSE_VERZIL_CLUE_POS.x, 0.7, GREENHOUSE_VERZIL_CLUE_POS.z),
+      18,
+      0.26,
+    );
+    this.setWhisper('uspokh', 'gh_verzil_clue', undefined, 7.5);
+    this.pushHud(true);
+  }
+
+  private muffleUnderhiveVent(index: 0 | 1 | 2): void {
+    const res = stepUnderhiveVent(this.underhiveState, index);
+    this.underhiveState = res.next;
+    if (!res.newlyMuffled) return;
+    this.silk = Math.min(this.maxSilk, this.silk + 8);
+    this.sound.playWebMend();
+    const vp = UNDERHIVE_VENT_SPOTS[index];
+    this.burstMotes(_vBurst.set(vp.x, vp.y + 0.6, vp.z), 16, 0.25);
+    const done = this.underhiveState.ventsMuffled.filter(Boolean).length;
+    if (res.allVentsMuffled && this.chapter === 'ch13_hive_catacombs') {
+      this.enterChapter('ch14_queen_rebellion', 'aranea', 'uh_throne_enter');
+    } else {
+      this.setWhisper('pavutin', 'uh_vent_muffled', { count: done, total: 3 }, 5.0);
+    }
+    this.pushHud(true);
+  }
+
+  private chargeUnderhiveAraneaSnare(): void {
+    if (this.underhiveState.araneaSnareCharged) return;
+    this.underhiveState = {
+      ...this.underhiveState,
+      araneaSnareCharged: true,
+    };
+    this.silk = Math.min(this.maxSilk, this.silk + 12);
+    this.sound.playBloomChime();
+    this.burstMotes(
+      _vBurst.set(UNDERHIVE_SHRINE_POS.x, UNDERHIVE_SHRINE_POS.y + 0.6, UNDERHIVE_SHRINE_POS.z),
+      22,
+      0.32,
+    );
+    this.setWhisper('aranea', 'uh_aranea_snare', undefined, 7.2);
+    this.pushHud(true);
+  }
+
+  private calmUnderhiveQueenWithSnare(): void {
+    const res = stepQueenRebellion({
+      state: this.underhiveState,
+      snareCastNearQueen: true,
+      araneaAssisted: this.underhiveState.araneaSnareCharged,
+      dt: 0,
+      loudMoveNearQueen: false,
+    });
+    this.underhiveState = res.next;
+    this.sound.playPatternClosed(false);
+    this.burstMotes(
+      _vBurst.set(UNDERHIVE_QUEEN_POS.x, 1.4, UNDERHIVE_QUEEN_POS.z),
+      22,
+      0.34,
+    );
+    if (res.justCalmed || this.underhiveState.queenCalmProgress >= 1) {
+      if (this.chapter === 'ch13_hive_catacombs') {
+        this.chapter = 'ch14_queen_rebellion';
+      }
+      this.sound.playLunarTriumph();
+      this.setWhisper('queen', 'uh_queen_calmed', undefined, 8.2);
+    } else {
+      const pct = Math.round(this.underhiveState.queenCalmProgress * 100);
+      this.setWhisper('aranea', 'uh_snare_progress', { count: pct }, 4.8);
+    }
+    this.pushHud(true);
+  }
+
+  public chooseUnderhiveEnding(choice: 'pact' | 'seal'): void {
+    if (this.currentRealm !== 'underhive' && this.currentAct !== 'underhive') return;
+    this.sound.ensureStarted();
+    this.underhiveState = applyUnderhiveEnding(this.underhiveState, choice);
+    this.moonRestored = 1.0;
+    this.textures.updateMoonStitch(1.0);
+    this.sound.playMoonCatchFinale();
+    this.burstMotes(_vBurst.set(UNDERHIVE_QUEEN_POS.x, 1.8, UNDERHIVE_QUEEN_POS.z), 36, 0.45);
+    this.setWhisper(
+      choice === 'pact' ? 'queen' : 'pavutin',
+      choice === 'pact' ? 'uh_ending_pact' : 'uh_ending_seal',
+      undefined,
+      8.8,
+    );
+    this.pushHud(true);
+  }
+
+  private completeMemoryTrial(trial: 'vortex' | 'mirror' | 'violin' | 'airborne'): void {
+    const res = stepMemoryTrial(this.memoryState, trial);
+    this.memoryState = res.next;
+    if (!res.newlyCompletedTrial) return;
+    this.silk = Math.min(this.maxSilk, this.silk + 10);
+    this.sound.playSoundStringPluck(Math.max(0, this.memoryState.dualEchoStacks - 1));
+    const spotMap = {
+      vortex: MEMORY_TRIAL_SPOTS.wind,
+      mirror: MEMORY_TRIAL_SPOTS.mirror,
+      violin: MEMORY_TRIAL_SPOTS.violin,
+      airborne: MEMORY_TRIAL_SPOTS.air,
+    } as const;
+    const sp = spotMap[trial];
+    this.burstMotes(_vBurst.set(sp.x, sp.y + 0.9, sp.z), 20, 0.3);
+    if (res.allTrialsDone) {
+      this.sound.playLunarTriumph();
+      this.setWhisper('uspokh', 'mem_all_done', undefined, 8.5);
+    } else {
+      const whisperMap = {
+        vortex: 'mem_wind_done',
+        mirror: 'mem_mirror_done',
+        violin: 'mem_violin_done',
+        airborne: 'mem_air_done',
+      } as const;
+      this.setWhisper('uspokh', whisperMap[trial], undefined, 6.2);
+    }
+    this.pushHud(true);
+  }
+
+  private lightWinterBrazier(index: 0 | 1 | 2): void {
+    if (this.winterState.braziersLit[index]) return;
+    const nextLit = [...this.winterState.braziersLit] as [boolean, boolean, boolean];
+    nextLit[index] = true;
+    this.winterState = {
+      ...this.winterState,
+      braziersLit: nextLit,
+      frostLevel: Math.max(0, this.winterState.frostLevel - 0.35),
+      nearAmberBrazier: true,
+    };
+    this.frostWarningShown = false;
+    this.silk = Math.min(this.maxSilk, this.silk + 8);
+    this.sound.playBloomChime();
+    const bp = WINTER_BRAZIER_SPOTS[index];
+    this.burstMotes(_vBurst.set(bp.x, bp.y + 0.7, bp.z), 18, 0.28);
+    this.setWhisper('pavutin', 'win_brazier_warm', undefined, 5.5);
+    if (nextLit.filter(Boolean).length >= 2 && this.chapter === 'ch16_white_comet') {
+      this.enterChapter('ch17_winter_crown', 'moon', 'win_crown_ready');
+    } else {
+      this.pushHud(true);
+    }
+  }
+
+  private weaveWinterCrownStar(index: 0 | 1 | 2 | 3): void {
+    const res = stepWinterCrownStar(this.winterState, index);
+    this.winterState = res.next;
+    if (!res.newlyWoven) return;
+    this.silk = Math.min(this.maxSilk, this.silk + 10);
+    this.sound.playAnchorLockChime(this.winterState.crownStarsWoven.filter(Boolean).length);
+    const cp = WINTER_CROWN_STAR_SPOTS[index];
+    this.burstMotes(_vBurst.set(cp.x, cp.y + 1.0, cp.z), 20, 0.32);
+    if (res.allCrownComplete) {
+      if (this.chapter === 'ch16_white_comet') {
+        this.chapter = 'ch17_winter_crown';
+      }
+      this.moonRestored = 1.0;
+      this.textures.updateMoonStitch(1.0);
+      this.sound.playMoonCatchFinale();
+      this.setWhisper('moon', 'win_comet_peace', undefined, 9.0);
+    } else {
+      const done = this.winterState.crownStarsWoven.filter(Boolean).length;
+      this.setWhisper('moon', 'win_crown_star', { count: done, total: 4 }, 5.5);
+    }
+    this.pushHud(true);
   }
 
   private pluckThicketString(index: number): void {
@@ -3392,6 +4021,11 @@ export class OrbWeaverEngine {
       uspokhMet: this.act3State.uspokhMet || index === 2,
       uspokhFreed: this.act3State.uspokhFreed || index === 2,
     };
+    this.spiderSquashY = 1.18;
+    if (!this.settings.reducedEffects) {
+      this.hitstopTimer = Math.max(this.hitstopTimer, 0.042);
+      this.trauma = Math.min(1, this.trauma + 0.14);
+    }
     this.sound.playSoundStringPluck(nextNotes - 1);
     this.burstMotes(this.spiderPos, 14, 0.25);
     this.syncRealmEnvironment(false);
@@ -3411,6 +4045,11 @@ export class OrbWeaverEngine {
     if (this.act3State.araneaFreed) return;
     const rit = stepQueenSleepRitual({ ...this.act3State, araneaFreed: true }, 'queenWax');
     this.act3State = rit.next;
+    this.spiderSquashY = 1.24;
+    if (!this.settings.reducedEffects) {
+      this.hitstopTimer = Math.max(this.hitstopTimer, 0.06);
+      this.trauma = Math.min(1, this.trauma + 0.24);
+    }
     if (this.world.realmVistas) {
       this.world.realmVistas.araneaCocoon.visible = false;
     }
@@ -3473,9 +4112,11 @@ export class OrbWeaverEngine {
   ): void {
     if (this.currentAct === 'act2') {
       const isFanOrDecoy = shape === 'fan' || shape === 'decoy';
+      const mdx = center.x - this.act2State.mowerPos.x;
+      const mdz = center.z - this.act2State.mowerPos.z;
       const nearMowerOrDitch =
         nodeIds.some((id) => id === 'field_ditch_west' || id === 'field_ditch_south') ||
-        Math.hypot(center.x - this.act2State.mowerPos.x, center.z - this.act2State.mowerPos.z) < 7.5;
+        mdx * mdx + mdz * mdz < 7.5 * 7.5;
       if (isFanOrDecoy && nearMowerOrDitch && !this.act2State.mowerStalledInDitch) {
         this.act2State = {
           ...this.act2State,
@@ -3490,10 +4131,12 @@ export class OrbWeaverEngine {
         };
       }
 
+      const fdx = center.x - this.fieldFalseFlyPos.x;
+      const fdz = center.z - this.fieldFalseFlyPos.z;
       const falseFlyRes = stepFalseFlyUnmask(
         this.act2State,
         shape,
-        Math.hypot(center.x - this.fieldFalseFlyPos.x, center.z - this.fieldFalseFlyPos.z) < 7.5,
+        fdx * fdx + fdz * fdz < 7.5 * 7.5,
       );
       if (falseFlyRes.justUnmasked) {
         this.act2State = falseFlyRes.next;
@@ -3589,12 +4232,14 @@ export class OrbWeaverEngine {
           return;
         }
         let bestZ = -1;
-        let bestDist = Infinity;
+        let bestDistSq = Infinity;
         for (let zi = 0; zi < ZERESHKI_ANCHORS.length; zi++) {
           if (this.act4State.zereshkiUnwoven[zi]) continue;
-          const d = Math.hypot(center.x - ZERESHKI_ANCHORS[zi].x, center.z - ZERESHKI_ANCHORS[zi].z);
-          if (d < bestDist) {
-            bestDist = d;
+          const dx = center.x - ZERESHKI_ANCHORS[zi].x;
+          const dz = center.z - ZERESHKI_ANCHORS[zi].z;
+          const dSq = dx * dx + dz * dz;
+          if (dSq < bestDistSq) {
+            bestDistSq = dSq;
             bestZ = zi;
           }
         }
@@ -3603,6 +4248,112 @@ export class OrbWeaverEngine {
         }
         return;
       }
+    }
+
+    if (this.currentAct === 'greenhouse') {
+      if (shape === 'fan' || shape === 'decoy') {
+        this.greenhouseState = {
+          ...this.greenhouseState,
+          falseFlyTrailTracked: true,
+        };
+      }
+      let bestP = 0;
+      let bestDist = Infinity;
+      for (let pi = 0; pi < GREENHOUSE_PRISM_SPOTS.length; pi++) {
+        if (this.greenhouseState.prismsAligned[pi]) continue;
+        const dx = center.x - GREENHOUSE_PRISM_SPOTS[pi].x;
+        const dz = center.z - GREENHOUSE_PRISM_SPOTS[pi].z;
+        const d = dx * dx + dz * dz;
+        if (d < bestDist) {
+          bestDist = d;
+          bestP = pi;
+        }
+      }
+      if (!this.greenhouseState.prismsAligned[bestP]) {
+        this.alignGreenhousePrism(bestP as 0 | 1 | 2);
+      }
+      return;
+    }
+
+    if (this.currentAct === 'underhive') {
+      if (nodeIds.includes('uh_shrine') && !this.underhiveState.araneaSnareCharged) {
+        this.chargeUnderhiveAraneaSnare();
+      }
+      if (nodeIds.includes('uh_queen_altar') || shape === 'snare') {
+        const qdx = center.x - UNDERHIVE_QUEEN_POS.x;
+        const qdz = center.z - UNDERHIVE_QUEEN_POS.z;
+        if (qdx * qdx + qdz * qdz < 8.5 * 8.5 || nodeIds.includes('uh_queen_altar')) {
+          this.calmUnderhiveQueenWithSnare();
+          return;
+        }
+      }
+      const ventIds = ['uh_vent_a', 'uh_vent_b', 'uh_vent_c'] as const;
+      let matched = -1;
+      for (let vi = 0; vi < ventIds.length; vi++) {
+        if (nodeIds.includes(ventIds[vi]) && !this.underhiveState.ventsMuffled[vi]) {
+          matched = vi;
+          break;
+        }
+      }
+      if (matched === -1) {
+        let bestDist = Infinity;
+        for (let vi = 0; vi < UNDERHIVE_VENT_SPOTS.length; vi++) {
+          if (this.underhiveState.ventsMuffled[vi]) continue;
+          const dx = center.x - UNDERHIVE_VENT_SPOTS[vi].x;
+          const dz = center.z - UNDERHIVE_VENT_SPOTS[vi].z;
+          const d = dx * dx + dz * dz;
+          if (d < bestDist) {
+            bestDist = d;
+            matched = vi;
+          }
+        }
+      }
+      if (matched !== -1) {
+        this.muffleUnderhiveVent(matched as 0 | 1 | 2);
+      }
+      return;
+    }
+
+    if (this.currentAct === 'memory') {
+      if (nodeIds.includes('mem_wind') || shape === 'fan') {
+        this.completeMemoryTrial('vortex');
+      } else if (nodeIds.includes('mem_mirror') || shape === 'circle') {
+        this.completeMemoryTrial('mirror');
+      } else if (nodeIds.includes('mem_violin') || shape === 'star') {
+        this.completeMemoryTrial('violin');
+      } else {
+        this.completeMemoryTrial('airborne');
+      }
+      return;
+    }
+
+    if (this.currentAct === 'winter') {
+      const starIds = ['win_crown_n', 'win_crown_e', 'win_crown_s', 'win_crown_w'] as const;
+      for (let ci = 0; ci < starIds.length; ci++) {
+        if (nodeIds.includes(starIds[ci]) && !this.winterState.crownStarsWoven[ci]) {
+          this.weaveWinterCrownStar(ci as 0 | 1 | 2 | 3);
+          return;
+        }
+      }
+      for (let bi = 0; bi < WINTER_BRAZIER_SPOTS.length; bi++) {
+        const dx = center.x - WINTER_BRAZIER_SPOTS[bi].x;
+        const dz = center.z - WINTER_BRAZIER_SPOTS[bi].z;
+        if (!this.winterState.braziersLit[bi] && dx * dx + dz * dz < 6.0 * 6.0) {
+          this.lightWinterBrazier(bi as 0 | 1 | 2);
+          return;
+        }
+      }
+      for (let ci = 0; ci < WINTER_CROWN_STAR_SPOTS.length; ci++) {
+        if (!this.winterState.crownStarsWoven[ci]) {
+          const dx = center.x - WINTER_CROWN_STAR_SPOTS[ci].x;
+          const dz = center.z - WINTER_CROWN_STAR_SPOTS[ci].z;
+          if (dx * dx + dz * dz < 7.0 * 7.0) {
+            this.weaveWinterCrownStar(ci as 0 | 1 | 2 | 3);
+            return;
+          }
+        }
+      }
+      return;
     }
 
     if (this.chapter === 'epilogue' && !this.act4State.epilogueFlyLanded) {
@@ -3673,14 +4424,14 @@ export class OrbWeaverEngine {
     const airborne = forcedAerial || !this.isGrounded;
     const reach = airborne ? 3.55 : 3.0;
     let bestIdx = -1;
-    let bestD = reach;
+    let bestDistSq = reach * reach;
     if (specificFly) {
       bestIdx = this.flies.indexOf(specificFly);
     } else {
       for (let i = 0; i < this.flies.length; i++) {
-        const d = this.flies[i].pos.distanceTo(this.spiderPos);
-        if (d < bestD) {
-          bestD = d;
+        const dSq = this.flies[i].pos.distanceToSquared(this.spiderPos);
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
           bestIdx = i;
         }
       }
@@ -4216,9 +4967,9 @@ export class OrbWeaverEngine {
       );
       this.world.pondFireflyLight.position.copy(this.world.pondFireflyPositions[0]);
       this.world.pondFireflyLight.intensity = 2.1 + Math.sin(elapsed * 2.4) * 0.55;
+      this.world.pantryLight.intensity =
+        2.15 + Math.sin(elapsed * 3.1) * 0.14 + Math.cos(elapsed * 5.7) * 0.08;
     }
-    this.world.pantryLight.intensity =
-      2.15 + Math.sin(elapsed * 3.1) * 0.14 + Math.cos(elapsed * 5.7) * 0.08;
 
     const gustBoost = this.weather === 'gusty' ? 0.24 : 0.1;
     const camX = this.camera.position.x;
@@ -4229,32 +4980,49 @@ export class OrbWeaverEngine {
       if (entry.patternId) {
         const pat = this.patternById.get(entry.patternId);
         if (!pat) {
-          if (entry.group) entry.group.visible = false;
+          if (entry.group && entry.lastVisible !== false) {
+            entry.group.visible = false;
+            entry.lastVisible = false;
+          }
           continue;
         }
         durFactor = Math.max(0.25, pat.durability / pat.maxDurability);
       }
+      const durChanged = entry.lastDurFactor !== durFactor;
       if (entry.centerX !== undefined && entry.centerZ !== undefined) {
         const dx = entry.centerX - camX;
         const dz = entry.centerZ - camZ;
         const distSq = dx * dx + dz * dz;
         if (distSq > 1936) {
-          if (entry.group) entry.group.visible = false;
+          if (entry.group && entry.lastVisible !== false) {
+            entry.group.visible = false;
+            entry.lastVisible = false;
+          }
           continue;
         }
-        if (entry.group) entry.group.visible = true;
+        if (entry.group && entry.lastVisible !== true) {
+          entry.group.visible = true;
+          entry.lastVisible = true;
+        }
         if (distSq > 1156) {
-          entry.mat.emissiveIntensity = entry.baseEmissive * (0.38 + 0.62 * durFactor);
-          entry.mat.opacity = entry.baseOpacity * (0.42 + 0.58 * durFactor);
+          if (durChanged) {
+            entry.lastDurFactor = durFactor;
+            entry.mat.emissiveIntensity = entry.baseEmissive * (0.38 + 0.62 * durFactor);
+            entry.mat.opacity = entry.baseOpacity * (0.42 + 0.58 * durFactor);
+          }
           continue;
         }
-      } else if (entry.group) {
+      } else if (entry.group && entry.lastVisible !== true) {
         entry.group.visible = true;
+        entry.lastVisible = true;
       }
       const shimmer = Math.sin(elapsed * 2.15 + entry.phase) * gustBoost;
       entry.mat.emissiveIntensity =
         entry.baseEmissive * (0.38 + 0.62 * durFactor) + shimmer;
-      entry.mat.opacity = entry.baseOpacity * (0.42 + 0.58 * durFactor);
+      if (durChanged) {
+        entry.lastDurFactor = durFactor;
+        entry.mat.opacity = entry.baseOpacity * (0.42 + 0.58 * durFactor);
+      }
     }
 
     if (this.stormFlashTimer > 0) {
@@ -4267,7 +5035,11 @@ export class OrbWeaverEngine {
     _envLightInput.reducedEffects = this.settings.reducedEffects;
     const envLight = computeEnvironmentLightEnvelope(_envLightInput, _envLightOut);
     this.moonKeyLight.intensity = 2.75 + envLight.moonKeyBoost;
-    this.world.anchorDewMat.emissiveIntensity = 0.34 + envLight.dewShimmerBoost;
+    const nextDewEmissive = 0.34 + envLight.dewShimmerBoost;
+    if (Math.abs(nextDewEmissive - this.lastAnchorDewEmissive) > 0.004) {
+      this.lastAnchorDewEmissive = nextDewEmissive;
+      this.world.anchorDewMat.emissiveIntensity = nextDewEmissive;
+    }
     if (this.world.moonBeamsGroup.visible) {
       this.world.moonBeamMat.opacity = envLight.beamOpacity;
     }
@@ -4286,7 +5058,7 @@ export class OrbWeaverEngine {
     this.updateWindStreaks(dt, elapsed);
     this.updateRainStreaks(dt);
 
-    if (this.world.lodRocks.length > 0 && _lastLodCamPos.distanceToSquared(this.camera.position) > 0.06) {
+    if (!this.isExpansionRealm() && this.world.lodRocks.length > 0 && _lastLodCamPos.distanceToSquared(this.camera.position) > 0.06) {
       _lastLodCamPos.copy(this.camera.position);
       for (let i = 0; i < this.world.lodRocks.length; i++) {
         this.world.lodRocks[i].update(this.camera);
@@ -4389,7 +5161,7 @@ export class OrbWeaverEngine {
   }
 
   private surfaceHeightAt(x: number, z: number): number {
-    return computeSurfaceHeight(x, z, this.world.colliders, this.currentRealm);
+    return computeSurfaceHeight(x, z, this.getActiveColliders(), this.currentRealm);
   }
 
   private stepSimulation(dt: number, elapsed: number): void {
@@ -4473,6 +5245,10 @@ export class OrbWeaverEngine {
       this.weather = 'stormy';
       this.windWarning = this.stormLightningTimer < 1.8;
       this.windStrength = 0.78 + Math.sin(elapsed * 2.8) * 0.14;
+    } else if (this.currentAct === 'winter' && !this.winterState.winterPeaceUnlocked) {
+      this.weather = 'gusty';
+      this.windWarning = false;
+      this.windStrength = 0.58 + Math.sin(elapsed * 2.0) * 0.14;
     } else {
       this.weather = 'calm';
       this.windWarning = false;
@@ -4543,7 +5319,7 @@ export class OrbWeaverEngine {
     if (
       this.chapter === 'ch3_great_pattern' &&
       !this.seenTutorials.has('term_stov') &&
-      Math.hypot(this.spiderPos.x, this.spiderPos.z + 13.5) < 11.5
+      this.spiderPos.x * this.spiderPos.x + (this.spiderPos.z + 13.5) * (this.spiderPos.z + 13.5) < 132.25
     ) {
       this.showTutorialOnce('term_stov', 'uspokh', 5.4, 'stov');
     }
@@ -4556,13 +5332,18 @@ export class OrbWeaverEngine {
       this.spiderPos.lerpVectors(this.grappleStart, this.grappleEnd, t);
       this.spiderPos.y += Math.sin(t * Math.PI) * 2.3;
       this.isGrounded = false;
+      this.isSprinting = true;
       this.onSilkBridge = false;
       if (t >= 1) {
         this.grappleActive = false;
-        resolveObstacleCollisions(this.spiderPos, spiderRadius, this.world.colliders);
+        this.isSprinting = false;
+        resolveObstacleCollisions(this.spiderPos, spiderRadius, this.getActiveColliders());
         this.spiderPos.y = this.surfaceHeightAt(this.spiderPos.x, this.spiderPos.z);
         this.isGrounded = true;
         this.spiderSquashY = 0.78;
+        if (!this.settings.reducedEffects) {
+          this.trauma = Math.min(1, this.trauma + 0.22);
+        }
         this.sound.playLand();
         this.burstMotes(this.spiderPos, 8, 0.18);
       }
@@ -4602,11 +5383,13 @@ export class OrbWeaverEngine {
       _wowRightVec.crossVectors(_wowForwardVec, _upAxis);
 
       if (loc.targetFaceYaw !== null) {
-        _targetQuat.setFromAxisAngle(_upAxis, loc.targetFaceYaw);
-        _currentQuat.setFromAxisAngle(_upAxis, this.spiderYaw);
-        _currentQuat.slerp(_targetQuat, Math.min(1, dt * 12));
-        _slerpEuler.setFromQuaternion(_currentQuat, 'YXZ');
-        this.spiderYaw = _slerpEuler.y;
+        if (Math.abs(loc.targetFaceYaw - this.spiderYaw) > 0.0005) {
+          _targetQuat.setFromAxisAngle(_upAxis, loc.targetFaceYaw);
+          _currentQuat.setFromAxisAngle(_upAxis, this.spiderYaw);
+          _currentQuat.slerp(_targetQuat, Math.min(1, dt * 12));
+          _slerpEuler.setFromQuaternion(_currentQuat, 'YXZ');
+          this.spiderYaw = _slerpEuler.y;
+        }
       } else {
         this.spiderYaw = loc.nextSpiderYaw;
       }
@@ -4627,7 +5410,9 @@ export class OrbWeaverEngine {
               ? 7.35
               : 5.8
             : 6.1;
-        const speed = baseSpeed * computeSilkBridgeSpeedMult(this.onSilkBridge);
+        const frostScale =
+          this.currentAct === 'winter' ? computeFrostMoveScale(this.winterState.frostLevel) : 1.0;
+        const speed = baseSpeed * computeSilkBridgeSpeedMult(this.onSilkBridge) * frostScale;
         this.spiderPos.x += loc.moveDirX * loc.moveScale * speed * dt;
         this.spiderPos.z += loc.moveDirZ * loc.moveScale * speed * dt;
       }
@@ -4660,6 +5445,31 @@ export class OrbWeaverEngine {
           this.spiderVelY = sailResult.nextVelY;
           this.spiderPos.x += sailResult.windDriftX;
           this.spiderPos.z += sailResult.windDriftZ;
+          if (this.currentAct === 'winter') {
+            let nearUpdraft = false;
+            for (let ui = 0; ui < WINTER_UPDRAFT_SPOTS.length; ui++) {
+              const ux = this.spiderPos.x - WINTER_UPDRAFT_SPOTS[ui].x;
+              const uz = this.spiderPos.z - WINTER_UPDRAFT_SPOTS[ui].z;
+              if (ux * ux + uz * uz < 3.8 * 3.8) {
+                nearUpdraft = true;
+                break;
+              }
+            }
+            const updraftLift = computeWinterSailUpdraft({
+              isWinter: true,
+              nearUpdraft,
+              isSailGliding: true,
+              windStrength: this.windStrength,
+              dt,
+            });
+            if (updraftLift > 0) {
+              this.spiderVelY = Math.min(5.2, this.spiderVelY + updraftLift * 2.4);
+              if (!this.winterUpdraftHintShown) {
+                this.winterUpdraftHintShown = true;
+                this.setWhisper('pavutin', 'win_updraft_soar', undefined, 5.5);
+              }
+            }
+          }
           if (!this.hasGlided) {
             this.hasGlided = true;
             this.burstMotes(this.spiderPos, 6, 0.16);
@@ -4672,7 +5482,7 @@ export class OrbWeaverEngine {
       }
 
       // Solid collision resolution against trees, rocks, boulders, and Old Stump
-      resolveObstacleCollisions(this.spiderPos, spiderRadius, this.world.colliders);
+      resolveObstacleCollisions(this.spiderPos, spiderRadius, this.getActiveColliders());
 
       // Gravity, Grounding, Buoyant Pond Hydroplaning & Silk Tightrope Walking along elevated spun strands
       const groundY = this.surfaceHeightAt(this.spiderPos.x, this.spiderPos.z);
@@ -4748,10 +5558,9 @@ export class OrbWeaverEngine {
         this.setWhisper('pavutin', 'silk_bridge', undefined, 5.5);
       }
 
-      const stepMoved = Math.hypot(
-        this.spiderPos.x - prevX,
-        this.spiderPos.z - prevZ,
-      );
+      const stepMovedDx = this.spiderPos.x - prevX;
+      const stepMovedDz = this.spiderPos.z - prevZ;
+      const stepMoved = Math.sqrt(stepMovedDx * stepMovedDx + stepMovedDz * stepMovedDz);
       this.currentMoveSpeed = dt > 0.0005 ? stepMoved / dt : 0;
 
       if (this.isGrounded && isMoving) {
@@ -4809,10 +5618,13 @@ export class OrbWeaverEngine {
     );
     if (
       !this.visitedPondMirror &&
-      this.currentZone === 'hollow' &&
-      Math.hypot(this.spiderPos.x + 10.2, this.spiderPos.z + 0.6) < 7.2
+      this.currentZone === 'hollow'
     ) {
-      this.visitedPondMirror = true;
+      const pdx = this.spiderPos.x + 10.2;
+      const pdz = this.spiderPos.z + 0.6;
+      if (pdx * pdx + pdz * pdz < 51.84) {
+        this.visitedPondMirror = true;
+      }
     }
 
     // 4. Chapter progression & Act II-IV Realm Simulations
@@ -5066,14 +5878,11 @@ export class OrbWeaverEngine {
     } else {
       this.ch2DepartedConfirmTimer = 0;
     }
-    if (
-      shouldTriggerCh2Completion({
-        chapter: this.chapter,
-        hasGrapple: this.hasGrapple,
-        waspState: this.waspState,
-        departedElapsedSec: this.ch2DepartedConfirmTimer,
-      })
-    ) {
+    _ch2CompleteInput.chapter = this.chapter;
+    _ch2CompleteInput.hasGrapple = this.hasGrapple;
+    _ch2CompleteInput.waspState = this.waspState;
+    _ch2CompleteInput.departedElapsedSec = this.ch2DepartedConfirmTimer;
+    if (shouldTriggerCh2Completion(_ch2CompleteInput)) {
       this.completeChapter2Transition();
     }
     if (this.waspState === 'lured' && !patternDecoy && echoDecoy && !this.echoLureCountedForCurrent) {
@@ -5104,7 +5913,7 @@ export class OrbWeaverEngine {
       this.fencingTimer > 0 &&
       this.parryDeflectCooldown <= 0 &&
       (this.waspState === 'dive' || this.waspState === 'investigate') &&
-      this.waspPos.distanceTo(this.spiderPos) < 2.65
+      this.waspPos.distanceToSquared(this.spiderPos) < 2.65 * 2.65
     ) {
       this.parryDeflectCooldown = 1.4;
       this.waspHitInvulnTimer = Math.max(this.waspHitInvulnTimer, 2.0);
@@ -5158,12 +5967,13 @@ export class OrbWeaverEngine {
       }
     }
 
+    const waspActive = this.waspState !== 'absent' && this.waspState !== 'departed';
     const effectiveWaspSpeed =
       diffCfg.waspSpeedScale * (this.waspWebSlowTimer > 0 ? 0.64 : 1.0);
     this.stepWaspMotion(dt, elapsed, nearestDecoy, effectiveWaspSpeed);
     this.sound.updateWaspBuzz({
-      active: this.waspState !== 'absent' && this.waspState !== 'departed',
-      distance: this.waspPos.distanceTo(this.spiderPos),
+      active: waspActive,
+      distance: waspActive ? this.waspPos.distanceTo(this.spiderPos) : 999,
       hiddenInNettle: this.hiddenInNettle,
       hearingMultiplier: fearState.hearingMultiplier,
       isDiving: this.waspState === 'dive',
@@ -5172,19 +5982,19 @@ export class OrbWeaverEngine {
     // 6. Flies AI & Flight Wings + Combat Stance / Spatial Fly Buzz
     this.stepFlies(dt, elapsed);
 
-    let closestFlyD = Infinity;
+    let closestFlyDistSq = Infinity;
     let closestFlyCamD: number | null = null;
     let closestCaught = false;
     for (let i = 0; i < this.flies.length; i++) {
       const f = this.flies[i];
-      const d = f.pos.distanceTo(this.spiderPos);
-      if (d < closestFlyD) {
-        closestFlyD = d;
+      const dSq = f.pos.distanceToSquared(this.spiderPos);
+      if (dSq < closestFlyDistSq) {
+        closestFlyDistSq = dSq;
         closestFlyCamD = this.camera.position.distanceTo(f.pos);
         closestCaught = Boolean(f.caughtPatternId);
       }
     }
-    this.nearestFlyDist = closestFlyD;
+    this.nearestFlyDist = closestFlyDistSq < Infinity ? Math.sqrt(closestFlyDistSq) : Infinity;
     this.nearestFlyCamDist = closestFlyCamD;
     this.nearestFlyCaught = closestCaught;
 
@@ -5234,33 +6044,66 @@ export class OrbWeaverEngine {
     const activeIdx = this.activeThreadFrom
       ? (this.world.anchorIndexById.get(this.activeThreadFrom.id) ?? -1)
       : -1;
+    const dewMats = this.world.anchorDewInst.instanceMatrix.array as Float32Array;
+    const dewCols = this.world.anchorDewInst.instanceColor
+      ? (this.world.anchorDewInst.instanceColor.array as Float32Array)
+      : null;
     if (this.prevActiveDewIdx !== -1 && this.prevActiveDewIdx !== activeIdx) {
       const prevA = this.world.anchors[this.prevActiveDewIdx];
-      _dummy.position.set(prevA.position.x, prevA.position.y - 0.015, prevA.position.z);
-      _dummy.rotation.set(0, 0, 0);
-      _dummy.scale.set(0.88, 1.32, 0.88);
-      _dummy.updateMatrix();
-      this.world.anchorDewInst.setMatrixAt(this.prevActiveDewIdx, _dummy.matrix);
-      _dewTint.setHex(prevA.isGreatAnchor ? 0xdff4ff : prevA.isFrameNode ? 0xb4dcff : 0x89bce6);
-      this.world.anchorDewInst.setColorAt(this.prevActiveDewIdx, _dewTint);
+      const base = this.prevActiveDewIdx * 16;
+      dewMats[base] = 0.88;
+      dewMats[base + 1] = 0;
+      dewMats[base + 2] = 0;
+      dewMats[base + 3] = 0;
+      dewMats[base + 4] = 0;
+      dewMats[base + 5] = 1.32;
+      dewMats[base + 6] = 0;
+      dewMats[base + 7] = 0;
+      dewMats[base + 8] = 0;
+      dewMats[base + 9] = 0;
+      dewMats[base + 10] = 0.88;
+      dewMats[base + 11] = 0;
+      dewMats[base + 12] = prevA.position.x;
+      dewMats[base + 13] = prevA.position.y - 0.015;
+      dewMats[base + 14] = prevA.position.z;
+      dewMats[base + 15] = 1;
       this.world.anchorDewInst.instanceMatrix.needsUpdate = true;
-      if (this.world.anchorDewInst.instanceColor) {
-        this.world.anchorDewInst.instanceColor.needsUpdate = true;
+      if (dewCols) {
+        _dewTint.setHex(prevA.isGreatAnchor ? 0xdff4ff : prevA.isFrameNode ? 0xb4dcff : 0x89bce6);
+        const cBase = this.prevActiveDewIdx * 3;
+        dewCols[cBase] = _dewTint.r;
+        dewCols[cBase + 1] = _dewTint.g;
+        dewCols[cBase + 2] = _dewTint.b;
+        this.world.anchorDewInst.instanceColor!.needsUpdate = true;
       }
     }
     if (activeIdx !== -1) {
       const actA = this.world.anchors[activeIdx];
       const pulse = 1.32 + Math.sin(elapsed * 5) * 0.14;
-      _dummy.position.set(actA.position.x, actA.position.y - 0.015, actA.position.z);
-      _dummy.rotation.set(0, 0, 0);
-      _dummy.scale.set(0.88 * pulse, 1.32 * pulse, 0.88 * pulse);
-      _dummy.updateMatrix();
-      this.world.anchorDewInst.setMatrixAt(activeIdx, _dummy.matrix);
-      _dewTint.setHex(0xffffff);
-      this.world.anchorDewInst.setColorAt(activeIdx, _dewTint);
+      const base = activeIdx * 16;
+      dewMats[base] = 0.88 * pulse;
+      dewMats[base + 1] = 0;
+      dewMats[base + 2] = 0;
+      dewMats[base + 3] = 0;
+      dewMats[base + 4] = 0;
+      dewMats[base + 5] = 1.32 * pulse;
+      dewMats[base + 6] = 0;
+      dewMats[base + 7] = 0;
+      dewMats[base + 8] = 0;
+      dewMats[base + 9] = 0;
+      dewMats[base + 10] = 0.88 * pulse;
+      dewMats[base + 11] = 0;
+      dewMats[base + 12] = actA.position.x;
+      dewMats[base + 13] = actA.position.y - 0.015;
+      dewMats[base + 14] = actA.position.z;
+      dewMats[base + 15] = 1;
       this.world.anchorDewInst.instanceMatrix.needsUpdate = true;
-      if (this.world.anchorDewInst.instanceColor) {
-        this.world.anchorDewInst.instanceColor.needsUpdate = true;
+      if (dewCols && this.prevActiveDewIdx !== activeIdx) {
+        const cBase = activeIdx * 3;
+        dewCols[cBase] = 1;
+        dewCols[cBase + 1] = 1;
+        dewCols[cBase + 2] = 1;
+        this.world.anchorDewInst.instanceColor!.needsUpdate = true;
       }
     }
     this.prevActiveDewIdx = activeIdx;
@@ -5390,15 +6233,17 @@ export class OrbWeaverEngine {
     const target = _v1;
     if (this.waspState === 'patrol') {
       this.waspAngle += dt * 0.42 * speedScale;
-      const centerX = this.chapter === 'ch3_great_pattern' ? 6.5 : 3.5;
-      const centerZ = this.chapter === 'ch3_great_pattern' ? -8.5 : -4.5;
+      const isCh3Pattern = this.chapter === 'ch3_great_pattern';
+      const centerX = isCh3Pattern ? 6.5 : 3.5;
+      const centerZ = isCh3Pattern ? -8.5 : -4.5;
+      const centerGroundY = isCh3Pattern ? WASP_PATROL_CENTER_CH3_Y : WASP_PATROL_CENTER_CH2_Y;
       target.set(
         centerX + Math.cos(this.waspAngle) * 7.2,
-        groundHeightAt(centerX, centerZ) + 2.8 + Math.sin(elapsed * 2.1) * 0.35,
+        centerGroundY + 2.8 + Math.sin(elapsed * 2.1) * 0.35,
         centerZ + Math.sin(this.waspAngle * 1.2) * 6.5,
       );
     } else if (this.waspState === 'perch') {
-      target.set(3.8, groundHeightAt(3.8, -5.5) + 2.4, -5.5);
+      target.set(3.8, WASP_PERCH_Y + 2.4, -5.5);
     } else if (this.waspState === 'lured' && nearestDecoy) {
       target.set(
         nearestDecoy.x,
@@ -5471,21 +6316,20 @@ export class OrbWeaverEngine {
       : this.waspState === 'investigate'
         ? 0x9c5a18
         : 0x5c441c;
-    this.wasp.wingMat.emissive.setHex(wingEmissive);
-    this.wasp.blurMat.emissive.setHex(wingEmissive);
+    if (wingEmissive !== this.lastWaspWingEmissiveHex) {
+      this.lastWaspWingEmissiveHex = wingEmissive;
+      this.wasp.wingMat.emissive.setHex(wingEmissive);
+      this.wasp.blurMat.emissive.setHex(wingEmissive);
+    }
 
     // Articulated head aim, leg flight-tuck, body roll & venom gaster kinematics
-    const waspLookYaw = Math.atan2(
-      this.spiderPos.x - this.waspPos.x,
-      this.spiderPos.z - this.waspPos.z,
-    );
+    const headDx = this.spiderPos.x - this.waspPos.x;
+    const headDz = this.spiderPos.z - this.waspPos.z;
+    const waspLookYaw = Math.atan2(headDx, headDz);
     let relHeadYaw = waspLookYaw - this.wasp.root.rotation.y;
     while (relHeadYaw > Math.PI) relHeadYaw -= Math.PI * 2;
     while (relHeadYaw < -Math.PI) relHeadYaw += Math.PI * 2;
-    const waspHoriz = Math.max(
-      0.4,
-      Math.hypot(this.spiderPos.x - this.waspPos.x, this.spiderPos.z - this.waspPos.z),
-    );
+    const waspHoriz = Math.max(0.4, Math.sqrt(headDx * headDx + headDz * headDz));
     const relHeadPitch = Math.atan2(this.spiderPos.y - this.waspPos.y, waspHoriz);
 
     _npcKinInput.elapsed = elapsed;
@@ -5548,7 +6392,10 @@ export class OrbWeaverEngine {
         this.waspDiveTarget.z - this.waspPos.z,
       );
       this.wasp.shadowDisc.scale.setScalar(1.75 + Math.sin(elapsed * 16) * 0.22);
-      this.wasp.shadowDiscMat.color.setHex(0xff5e36);
+      if (this.lastWaspShadowHex !== 0xff5e36) {
+        this.lastWaspShadowHex = 0xff5e36;
+        this.wasp.shadowDiscMat.color.setHex(0xff5e36);
+      }
     } else {
       const gy = groundHeightAt(this.waspPos.x, this.waspPos.z);
       const hAbove = this.waspPos.y - gy;
@@ -5557,7 +6404,11 @@ export class OrbWeaverEngine {
       this.wasp.shadowDisc.scale.setScalar(
         isInvestigating ? 1.42 + Math.sin(elapsed * 12) * 0.12 : 1.0,
       );
-      this.wasp.shadowDiscMat.color.setHex(isInvestigating ? 0xffb65c : 0xffffff);
+      const shadowHex = isInvestigating ? 0xffb65c : 0xffffff;
+      if (this.lastWaspShadowHex !== shadowHex) {
+        this.lastWaspShadowHex = shadowHex;
+        this.wasp.shadowDiscMat.color.setHex(shadowHex);
+      }
     }
   }
 
@@ -5565,8 +6416,11 @@ export class OrbWeaverEngine {
     const shelterLeaves = this.world.realmVistas?.shelterLeafPositions ?? [];
     let underLeaf = this.hiddenInNettle;
     if (this.currentRealm === 'sky' || this.currentRealm === 'fields') {
-      for (const leaf of shelterLeaves) {
-        if (Math.hypot(this.spiderPos.x - leaf.x, this.spiderPos.z - leaf.z) <= leaf.radius) {
+      for (let li = 0; li < shelterLeaves.length; li++) {
+        const leaf = shelterLeaves[li];
+        const ldx = this.spiderPos.x - leaf.x;
+        const ldz = this.spiderPos.z - leaf.z;
+        if (ldx * ldx + ldz * ldz <= leaf.radius * leaf.radius) {
           underLeaf = true;
           break;
         }
@@ -5588,10 +6442,10 @@ export class OrbWeaverEngine {
       // Field Shards auto-collect on close proximity
       for (let si = 0; si < FIELD_SHARD_SPOTS.length; si++) {
         const sp = FIELD_SHARD_SPOTS[si];
-        if (
-          !this.act2State.fieldShardsFound.includes(sp.id) &&
-          Math.hypot(this.spiderPos.x - sp.x, this.spiderPos.z - sp.z) < 2.4
-        ) {
+        if (!this.act2State.fieldShardsFound.includes(sp.id)) {
+          const sdx = this.spiderPos.x - sp.x;
+          const sdz = this.spiderPos.z - sp.z;
+          if (sdx * sdx + sdz * sdz < 5.76) {
           this.act2State.fieldShardsFound.push(sp.id);
           if (this.world.realmVistas?.fieldShardMeshes[si]) {
             this.world.realmVistas.fieldShardMeshes[si].visible = false;
@@ -5607,6 +6461,7 @@ export class OrbWeaverEngine {
           );
           if (this.act2State.fieldShardsFound.length >= 2 && this.chapter === 'ch4_winds') {
             this.enterChapter('ch5_verzil', 'uspokh', 'act2_verzil_boots');
+          }
           }
         }
       }
@@ -5700,15 +6555,15 @@ export class OrbWeaverEngine {
               vg.lanternMat.emissiveIntensity = 1.15 + Math.sin(elapsed * 4.4 + bi) * 0.28;
             }
 
-            if (
-              !underLeaf &&
-              Math.hypot(this.spiderPos.x - bx, this.spiderPos.z - bz) < 1.9 &&
-              this.waspHitInvulnTimer <= 0
-            ) {
-              this.waspHitInvulnTimer = 1.8;
-              this.knockbackVel.set(2.8 * (bi === 0 ? -1 : 1), 0, 3.2);
-              this.sound.playSnapWarning();
-              this.setWhisper('pavutin', 'act2_verzil_boots', undefined, 4.0);
+            if (!underLeaf && this.waspHitInvulnTimer <= 0) {
+              const vdx = this.spiderPos.x - bx;
+              const vdz = this.spiderPos.z - bz;
+              if (vdx * vdx + vdz * vdz < 3.61) {
+                this.waspHitInvulnTimer = 1.8;
+                this.knockbackVel.set(2.8 * (bi === 0 ? -1 : 1), 0, 3.2);
+                this.sound.playSnapWarning();
+                this.setWhisper('pavutin', 'act2_verzil_boots', undefined, 4.0);
+              }
             }
           }
 
@@ -5738,7 +6593,9 @@ export class OrbWeaverEngine {
 
     if (this.currentAct === 'act3' && this.chapter === 'ch8_wasp_nest') {
       this.queenAwakeCooldown = Math.max(0, this.queenAwakeCooldown - dt);
-      const nearThrone = Math.hypot(this.spiderPos.x - 0.2, this.spiderPos.z + 13.2) < 9.5;
+      const tdx = this.spiderPos.x - 0.2;
+      const tdz = this.spiderPos.z + 13.2;
+      const nearThrone = tdx * tdx + tdz * tdz < 90.25;
       const isMovingFast =
         isMoving && (this.dashTimer > 0 || !this.hiddenInNettle);
       _queenNoiseParams.state = this.act3State;
@@ -5790,7 +6647,7 @@ export class OrbWeaverEngine {
         if (
           !this.isGrounded &&
           this.waspHitInvulnTimer <= 0 &&
-          this.spiderPos.distanceTo(sp) < 1.9
+          this.spiderPos.distanceToSquared(sp) < 3.61
         ) {
           this.waspHitInvulnTimer = 2.0;
           this.knockbackVel.set((sw - 1) * 4.2, 0, 3.8);
@@ -5801,19 +6658,79 @@ export class OrbWeaverEngine {
 
       // Fear Compass hot/cold signal toward nearest un-unwoven Zereshek knot
       if (this.chapter === 'ch12_shadow_finale') {
-        let minZD = 32;
+        let minZDSq = 1024;
         for (let zi = 0; zi < ZERESHKI_ANCHORS.length; zi++) {
           if (this.act4State.zereshkiUnwoven[zi]) continue;
-          const d = Math.hypot(
-            this.spiderPos.x - ZERESHKI_ANCHORS[zi].x,
-            this.spiderPos.z - ZERESHKI_ANCHORS[zi].z,
-          );
-          if (d < minZD) minZD = d;
+          const zdx = this.spiderPos.x - ZERESHKI_ANCHORS[zi].x;
+          const zdz = this.spiderPos.z - ZERESHKI_ANCHORS[zi].z;
+          const dSq = zdx * zdx + zdz * zdz;
+          if (dSq < minZDSq) minZDSq = dSq;
         }
+        const minZD = Math.sqrt(minZDSq);
         const hotSignal = Math.round(Math.max(0.08, Math.min(1, 1 - minZD / 22)) * 100) / 100;
         if (Math.abs(hotSignal - this.act4State.shadowFearSignal) > 0.03) {
           this.act4State.shadowFearSignal = hotSignal;
         }
+      }
+    }
+
+    if (this.currentAct === 'greenhouse' && !this.greenhouseState.verzilClueFound) {
+      const gdx = this.spiderPos.x - GREENHOUSE_VERZIL_CLUE_POS.x;
+      const gdz = this.spiderPos.z - GREENHOUSE_VERZIL_CLUE_POS.z;
+      if (gdx * gdx + gdz * gdz < 2.2 * 2.2) {
+        this.inspectGreenhouseVerzilClue();
+      }
+    }
+
+    if (this.currentAct === 'underhive' && this.underhiveState.rebellionPhase !== 'resolved') {
+      const qdx = this.spiderPos.x - UNDERHIVE_QUEEN_POS.x;
+      const qdz = this.spiderPos.z - UNDERHIVE_QUEEN_POS.z;
+      const nearQueen = qdx * qdx + qdz * qdz < 6.5 * 6.5;
+      const loudMoveNearQueen =
+        nearQueen &&
+        isMoving &&
+        (this.dashTimer > 0 || !this.hiddenInNettle) &&
+        this.underhiveState.ventsMuffled.filter(Boolean).length < 3;
+      const rebStep = stepQueenRebellion({
+        state: this.underhiveState,
+        snareCastNearQueen: false,
+        araneaAssisted: this.underhiveState.araneaSnareCharged,
+        dt,
+        loudMoveNearQueen,
+      });
+      this.underhiveState = rebStep.next;
+      if (this.underhiveState.hiveAlert >= 0.99) {
+        this.sound.playQueenWarning();
+        this.trauma = Math.min(1, this.trauma + 0.42);
+        this.spiderPos.set(0.0, groundHeightAt(0.0, 3.2, 'underhive'), 3.2);
+        this.underhiveState = { ...this.underhiveState, hiveAlert: 0.25 };
+        this.setWhisper('queen', 'act3_queen_awake', undefined, 5.2);
+      }
+    }
+
+    if (this.currentAct === 'winter') {
+      let nearBrazier = false;
+      for (let bi = 0; bi < WINTER_BRAZIER_SPOTS.length; bi++) {
+        const bp = WINTER_BRAZIER_SPOTS[bi];
+        const bdx = this.spiderPos.x - bp.x;
+        const bdz = this.spiderPos.z - bp.z;
+        if (bdx * bdx + bdz * bdz < 3.4 * 3.4) {
+          nearBrazier = true;
+          if (!this.winterState.braziersLit[bi]) {
+            this.lightWinterBrazier(bi as 0 | 1 | 2);
+          }
+          break;
+        }
+      }
+      _winterFrostParams.state = this.winterState;
+      _winterFrostParams.nearBrazier = nearBrazier;
+      _winterFrostParams.weather = this.weather;
+      _winterFrostParams.windStrength = this.windStrength;
+      _winterFrostParams.dt = dt;
+      const frostRes = stepWinterFrostThermal(_winterFrostParams, _winterFrostOut);
+      if (frostRes.frostWarningTriggered && !this.frostWarningShown) {
+        this.frostWarningShown = true;
+        this.setWhisper('pavutin', 'win_frost_warning', undefined, 5.5);
       }
     }
   }
@@ -5991,10 +6908,13 @@ export class OrbWeaverEngine {
       if (innerSeal) {
         innerSeal.rotation.z -= dt * 0.34;
       }
-      const tearMat = rv.lunarTearRing.material as THREE.MeshStandardMaterial;
-      tearMat.emissiveIntensity = this.act4State.moonCaughtThread
+      const nextTearEmissive = this.act4State.moonCaughtThread
         ? 2.2
         : Math.max(0.25, 1.1 - this.act4State.lunarSeamsDone * 0.14);
+      if (nextTearEmissive !== this.lastLunarTearEmissive) {
+        this.lastLunarTearEmissive = nextTearEmissive;
+        (rv.lunarTearRing.material as THREE.MeshStandardMaterial).emissiveIntensity = nextTearEmissive;
+      }
       rv.shadowCoreMesh.rotation.y += dt * 0.85;
       rv.shadowCoreMesh.visible = !this.act4State.moonCaughtThread;
       if (rv.shadowCoreMesh.visible) {
@@ -6038,6 +6958,82 @@ export class OrbWeaverEngine {
         rv.moonStarsBurst.rotation.y += dt * 0.32;
       }
     }
+
+    if (rv.greenhouseGroup.visible) {
+      for (let pi = 0; pi < rv.ghPrismMeshes.length; pi++) {
+        const pm = rv.ghPrismMeshes[pi];
+        const aligned = this.greenhouseState.prismsAligned[pi];
+        pm.rotation.y += dt * (aligned ? 1.85 : 0.65);
+        pm.position.y =
+          groundHeightAt(GREENHOUSE_PRISM_SPOTS[pi].x, GREENHOUSE_PRISM_SPOTS[pi].z, 'greenhouse') +
+          1.12 +
+          Math.sin(elapsed * 2.2 + pi) * 0.08;
+        const pMat = pm.material as THREE.MeshStandardMaterial;
+        pMat.emissiveIntensity = aligned ? 1.85 + Math.sin(elapsed * 4) * 0.25 : 0.65;
+      }
+      rv.ghVerzilLantern.rotation.y += dt * 0.45;
+      (rv.ghVerzilLantern.material as THREE.MeshStandardMaterial).emissiveIntensity =
+        this.greenhouseState.verzilClueFound ? 0.55 : 1.35 + Math.sin(elapsed * 5.0) * 0.28;
+    }
+
+    if (rv.underhiveGroup.visible) {
+      for (let vi = 0; vi < rv.uhVentMeshes.length; vi++) {
+        const vm = rv.uhVentMeshes[vi];
+        const muffled = this.underhiveState.ventsMuffled[vi];
+        const vMat = vm.material as THREE.MeshStandardMaterial;
+        vMat.emissiveIntensity = muffled ? 0.2 : 1.05 + Math.sin(elapsed * 4.5 + vi) * 0.35;
+        vm.scale.y = muffled ? 0.65 : 1.0 + Math.sin(elapsed * 5.2 + vi) * 0.06;
+      }
+      const uaTalk = this.whisperSpeaker === 'aranea' && this.whisperTimer > 0;
+      this.animateTalkingSpiderRig(rv.uhAraneaRig, elapsed, uaTalk, 1.7, 3.8, 0.02, false);
+      const queenCalm = this.underhiveState.queenCalmProgress;
+      rv.uhQueenRoot.position.y =
+        0.1 + Math.sin(elapsed * (1.4 + (1 - queenCalm) * 3.0)) * (0.05 + (1 - queenCalm) * 0.08);
+      rv.uhQueenRoot.rotation.y = Math.sin(elapsed * 0.65) * 0.08;
+    }
+
+    if (rv.memoryGroup.visible) {
+      const umTalk = this.whisperSpeaker === 'uspokh' && this.whisperTimer > 0;
+      this.animateTalkingSpiderRig(rv.memUspokhRig, elapsed, umTalk, 0.9, 4.2, -0.05, true);
+      rv.memMirrorDisc.rotation.z += dt * 0.22;
+      const doneFlags = [
+        this.memoryState.vortexTrialDone,
+        this.memoryState.mirrorTrialDone,
+        this.memoryState.violinTrialDone,
+        this.memoryState.airborneTrialDone,
+      ];
+      for (let ti = 0; ti < rv.memTrialOrbs.length; ti++) {
+        const orb = rv.memTrialOrbs[ti];
+        const done = doneFlags[ti];
+        orb.rotation.y += dt * (done ? 2.1 : 0.9);
+        orb.scale.setScalar(done ? 1.24 : 0.92 + Math.sin(elapsed * 3.2 + ti) * 0.06);
+        (orb.material as THREE.MeshStandardMaterial).emissiveIntensity = done ? 1.9 : 0.8;
+      }
+    }
+
+    if (rv.winterGroup.visible) {
+      rv.winCometGroup.rotation.z = Math.sin(elapsed * 0.4) * 0.03;
+      for (let bi = 0; bi < rv.winBrazierGlowMats.length; bi++) {
+        const lit = this.winterState.braziersLit[bi];
+        rv.winBrazierGlowMats[bi].emissiveIntensity = lit
+          ? 2.2 + Math.sin(elapsed * 7.2 + bi) * 0.35
+          : 0.75 + Math.sin(elapsed * 2.8 + bi) * 0.15;
+      }
+      for (let ci = 0; ci < rv.winCrownStarMeshes.length; ci++) {
+        const sm = rv.winCrownStarMeshes[ci];
+        const woven = this.winterState.crownStarsWoven[ci];
+        sm.rotation.y += dt * (woven ? 2.2 : 0.75);
+        (sm.material as THREE.MeshStandardMaterial).emissiveIntensity = woven ? 2.1 : 0.6;
+      }
+      for (let ui = 0; ui < rv.winUpdraftHelices.length; ui++) {
+        const hx = rv.winUpdraftHelices[ui];
+        hx.rotation.z += dt * 2.4;
+        hx.position.y =
+          groundHeightAt(WINTER_UPDRAFT_SPOTS[ui].x, WINTER_UPDRAFT_SPOTS[ui].z, 'winter') +
+          1.25 +
+          ((elapsed * 1.4 + ui * 0.5) % 1.2);
+      }
+    }
   }
 
   private stepFlies(dt: number, elapsed: number): void {
@@ -6060,12 +7056,12 @@ export class OrbWeaverEngine {
       const f = this.flies[i];
       f.phase += dt * 18;
 
-      if (!this.isGrounded && f.pos.distanceTo(this.spiderPos) < 1.88) {
+      if (!this.isGrounded && f.pos.distanceToSquared(this.spiderPos) < 3.5344) {
         this.tryHarvestNearbyFly(true, f);
         continue;
       }
 
-      if (f.caughtPatternId && f.pos.distanceTo(this.spiderPos) < 1.35) {
+      if (f.caughtPatternId && f.pos.distanceToSquared(this.spiderPos) < 1.8225) {
         this.tryHarvestNearbyFly(false, f);
         continue;
       }
@@ -6094,21 +7090,24 @@ export class OrbWeaverEngine {
         }
       } else {
         let targetPat: WovenPattern | null = null;
-        let bestDist = 999;
-        for (const pat of this.patterns) {
+        let bestDistSq = 999 * 999;
+        for (let pi = 0; pi < this.patterns.length; pi++) {
+          const pat = this.patterns[pi];
           if (pat.shape === 'decoy') continue;
           const affinity = computePatternSpeciesAffinity(pat.shape, f.species);
           const effRadius = pat.lureRadius * affinity;
-          const d = Math.hypot(f.pos.x - pat.center.x, f.pos.z - pat.center.z);
-          if (d < effRadius && d < bestDist) {
-            bestDist = d;
+          const fdx = f.pos.x - pat.center.x;
+          const fdz = f.pos.z - pat.center.z;
+          const dSq = fdx * fdx + fdz * fdz;
+          if (dSq < effRadius * effRadius && dSq < bestDistSq) {
+            bestDistSq = dSq;
             targetPat = pat;
           }
         }
 
         if (targetPat) {
           _v1.set(targetPat.center.x, targetPat.center.y + 0.35, targetPat.center.z).sub(f.pos);
-          if (_v1.length() < 0.75) {
+          if (_v1.lengthSq() < 0.5625) {
             f.caughtPatternId = targetPat.id;
             f.escapeTimer =
               (f.species === 'nimble' ? 9 : 14) * (0.65 + targetPat.strength * 0.7);
@@ -6120,7 +7119,7 @@ export class OrbWeaverEngine {
           }
         } else if (f.species === 'tearbearer') {
           _v1.set(1.2, 1.4, -10.5).sub(f.pos);
-          if (_v1.length() > 1.5) {
+          if (_v1.lengthSq() > 2.25) {
             _v1.normalize().multiplyScalar(2.1);
             f.vel.lerp(_v1, dt * 2.0);
           } else {
@@ -6211,7 +7210,7 @@ export class OrbWeaverEngine {
           this.spiderPos.x,
           this.spiderPos.z,
           this.spiderYaw,
-          this.world.colliders,
+          this.getActiveColliders(),
           _slopeAngles,
           this.currentRealm,
         );
@@ -6271,7 +7270,9 @@ export class OrbWeaverEngine {
       while (relYaw > Math.PI) relYaw -= Math.PI * 2;
       while (relYaw < -Math.PI) relYaw += Math.PI * 2;
       gazeYawDelta = relYaw;
-      const horizD = Math.max(0.4, Math.hypot(gx - this.spiderPos.x, gz - this.spiderPos.z));
+      const gdx = gx - this.spiderPos.x;
+      const gdz = gz - this.spiderPos.z;
+      const horizD = Math.max(0.4, Math.sqrt(gdx * gdx + gdz * gdz));
       gazePitchDelta = Math.atan2(gy - (this.spiderPos.y + 0.25), horizD);
     }
 
@@ -6335,12 +7336,27 @@ export class OrbWeaverEngine {
     this.pavutin.body.rotation.z =
       bio.turnBankRoll + Math.sin(elapsed * 1.45) * 0.015;
 
-    // Subtle abdomen breathing, airborne tilt & spinneret shoot recoil
+    // Subtle abdomen breathing, inertial turn follow-through & spinneret shoot recoil
+    this.smoothedAbdomenYawLag = THREE.MathUtils.damp(
+      this.smoothedAbdomenYawLag,
+      bio.abdomenYawLag,
+      7.5,
+      dt,
+    );
+    this.smoothedAbdomenRollLag = THREE.MathUtils.damp(
+      this.smoothedAbdomenRollLag,
+      bio.abdomenRollLag,
+      8.0,
+      dt,
+    );
     this.pavutin.abdomen.rotation.x = !this.isGrounded
       ? THREE.MathUtils.clamp(-this.spiderVelY * 0.06, -0.35, 0.35) - bio.shootKick * 0.25
       : Math.sin(breathPhase + 0.4) * 0.048 + combat * 0.14 - bio.shootKick * 0.28;
+    this.pavutin.abdomen.rotation.y = this.smoothedAbdomenYawLag;
+    this.pavutin.abdomen.rotation.z = this.smoothedAbdomenRollLag;
     const aimPull = this.activeThreadFrom || this.grappleActive ? 0.16 : 0;
     this.pavutin.spinneretGroup.rotation.x = aimPull + bio.shootKick * 0.42;
+    this.pavutin.spinneretGroup.rotation.y = -this.smoothedAbdomenYawLag * 0.35;
     this.pavutin.spinneretGroup.position.z = -0.25 + bio.shootKick * 0.032;
 
     // Live setae (hair) sensory vibration: vertex harmonic wave + subtle micro-rotation oscillation
@@ -6529,7 +7545,14 @@ export class OrbWeaverEngine {
     }
 
     const baseBurst = this.dashTimer > 0 ? 1.0 : this.isSprinting ? 0.35 : 0;
-    const clothAirBurst = Math.max(baseBurst, this.nearMissAirWake);
+    const landCompressionBurst = Math.max(0, 1 - this.spiderSquashY) * 1.45;
+    const parrySweepBurst = fenceProgress * 0.55;
+    const clothAirBurst = Math.max(
+      baseBurst,
+      this.nearMissAirWake,
+      landCompressionBurst,
+      parrySweepBurst,
+    );
     const sailTarget = this.isSailGliding ? 1.0 : 0.01;
     const curSailScale = this.pavutin.sailGroup.scale.y;
     const nextSailScale = THREE.MathUtils.damp(curSailScale, sailTarget, 11, dt);
@@ -6597,34 +7620,58 @@ export class OrbWeaverEngine {
     // Pooled instanced firefly-pollen spores drifting near interactable fly or twig fork (3 -> 1 draw call)
     if (this.screen === 'playing' && nearFly) {
       this.targetSporesInst.visible = true;
-      this.targetSporeMat.emissive.setHex(0xffe58f);
-      _dummy.rotation.set(0, 0, 0);
-      _dummy.scale.setScalar(1);
+      if (this.lastTargetSporeHex !== 0xffe58f) {
+        this.lastTargetSporeHex = 0xffe58f;
+        this.targetSporeMat.emissive.setHex(0xffe58f);
+      }
+      const sporeArr = this.targetSporesInst.instanceMatrix.array as Float32Array;
       for (let idx = 0; idx < 3; idx++) {
         const a = elapsed * 2.6 + idx * ((Math.PI * 2) / 3);
-        _dummy.position.set(
-          nearFly.pos.x + Math.cos(a) * 0.24,
-          nearFly.pos.y + Math.sin(elapsed * 3.4 + idx) * 0.09,
-          nearFly.pos.z + Math.sin(a) * 0.24,
-        );
-        _dummy.updateMatrix();
-        this.targetSporesInst.setMatrixAt(idx, _dummy.matrix);
+        const base = idx * 16;
+        sporeArr[base] = 1;
+        sporeArr[base + 1] = 0;
+        sporeArr[base + 2] = 0;
+        sporeArr[base + 3] = 0;
+        sporeArr[base + 4] = 0;
+        sporeArr[base + 5] = 1;
+        sporeArr[base + 6] = 0;
+        sporeArr[base + 7] = 0;
+        sporeArr[base + 8] = 0;
+        sporeArr[base + 9] = 0;
+        sporeArr[base + 10] = 1;
+        sporeArr[base + 11] = 0;
+        sporeArr[base + 12] = nearFly.pos.x + Math.cos(a) * 0.24;
+        sporeArr[base + 13] = nearFly.pos.y + Math.sin(elapsed * 3.4 + idx) * 0.09;
+        sporeArr[base + 14] = nearFly.pos.z + Math.sin(a) * 0.24;
+        sporeArr[base + 15] = 1;
       }
       this.targetSporesInst.instanceMatrix.needsUpdate = true;
     } else if (this.screen === 'playing' && near && near.id !== this.activeThreadFrom?.id) {
       this.targetSporesInst.visible = true;
-      this.targetSporeMat.emissive.setHex(0x9effdb);
-      _dummy.rotation.set(0, 0, 0);
-      _dummy.scale.setScalar(1);
+      if (this.lastTargetSporeHex !== 0x9effdb) {
+        this.lastTargetSporeHex = 0x9effdb;
+        this.targetSporeMat.emissive.setHex(0x9effdb);
+      }
+      const sporeArr = this.targetSporesInst.instanceMatrix.array as Float32Array;
       for (let idx = 0; idx < 3; idx++) {
         const a = elapsed * 1.9 + idx * ((Math.PI * 2) / 3);
-        _dummy.position.set(
-          near.position.x + Math.cos(a) * 0.2,
-          near.position.y + 0.05 + Math.sin(elapsed * 2.5 + idx) * 0.08,
-          near.position.z + Math.sin(a) * 0.2,
-        );
-        _dummy.updateMatrix();
-        this.targetSporesInst.setMatrixAt(idx, _dummy.matrix);
+        const base = idx * 16;
+        sporeArr[base] = 1;
+        sporeArr[base + 1] = 0;
+        sporeArr[base + 2] = 0;
+        sporeArr[base + 3] = 0;
+        sporeArr[base + 4] = 0;
+        sporeArr[base + 5] = 1;
+        sporeArr[base + 6] = 0;
+        sporeArr[base + 7] = 0;
+        sporeArr[base + 8] = 0;
+        sporeArr[base + 9] = 0;
+        sporeArr[base + 10] = 1;
+        sporeArr[base + 11] = 0;
+        sporeArr[base + 12] = near.position.x + Math.cos(a) * 0.2;
+        sporeArr[base + 13] = near.position.y + 0.05 + Math.sin(elapsed * 2.5 + idx) * 0.08;
+        sporeArr[base + 14] = near.position.z + Math.sin(a) * 0.2;
+        sporeArr[base + 15] = 1;
       }
       this.targetSporesInst.instanceMatrix.needsUpdate = true;
     } else {
@@ -6644,11 +7691,17 @@ export class OrbWeaverEngine {
       this.spiderPos.y + 0.24,
       this.spiderPos.z - Math.cos(this.spiderYaw) * 0.42,
     );
-    const dist = _v1.distanceTo(_v2);
-    if (dist > 0.12) {
+    _v2.subVectors(_v2, _v1);
+    const distSq = _v2.lengthSq();
+    if (distSq > 0.0144) {
+      const dist = Math.sqrt(distSq);
       this.trailingFilamentMesh.visible = true;
-      this.trailingFilamentMesh.position.copy(_v1).lerp(_v2, 0.5);
-      _v2.sub(_v1).normalize();
+      this.trailingFilamentMesh.position.set(
+        _v1.x + _v2.x * 0.5,
+        _v1.y + _v2.y * 0.5,
+        _v1.z + _v2.z * 0.5,
+      );
+      _v2.multiplyScalar(1 / dist);
       _quat.setFromUnitVectors(_upAxis, _v2);
       this.trailingFilamentMesh.quaternion.copy(_quat);
       this.trailingFilamentMesh.scale.set(1, dist, 1);
@@ -6700,16 +7753,20 @@ export class OrbWeaverEngine {
 
       u.chelicerae[0].rotation.z = Math.sin(elapsed * 1.6) * 0.05 - lipOpen * 0.08;
       u.chelicerae[1].rotation.z = -Math.sin(elapsed * 1.6) * 0.05 + lipOpen * 0.08;
-      for (const leg of u.legs) {
+      const uLegs = u.legs;
+      for (let li = 0; li < uLegs.length; li++) {
+        const leg = uLegs[li];
         const sway = Math.sin(elapsed * 1.4 + leg.index * 0.8 + leg.side) * 0.045;
         leg.hip.rotation.z = leg.side * sway;
         leg.knee.rotation.z = leg.side * sway * 0.6;
         leg.tarsus.rotation.z = -leg.side * (-0.08 + Math.abs(sway) * 0.5);
       }
     }
-    u.silkGlowMat.emissiveIntensity = isUspokhSpeaking
-      ? 0.85 + Math.sin(elapsed * 4) * 0.25
-      : 0.45;
+    const nextUspokhSilk = isUspokhSpeaking ? 0.85 + Math.sin(elapsed * 4) * 0.25 : 0.45;
+    if (nextUspokhSilk !== this.lastUspokhSilkEmissive) {
+      this.lastUspokhSilkEmissive = nextUspokhSilk;
+      u.silkGlowMat.emissiveIntensity = nextUspokhSilk;
+    }
     if (u.amuletMat) {
       u.amuletMat.emissiveIntensity = isUspokhSpeaking
         ? 1.05 + Math.sin(elapsed * 3.6) * 0.3
@@ -6736,6 +7793,10 @@ export class OrbWeaverEngine {
     let budsSettled = !floraColorsChanged;
     const budCount = MOON_BUD_SPOTS.length;
     const skipStaticCalyx = bCount === 0 && !floraColorsChanged && this.moonBudsWasSettled;
+    const calyxArr = this.world.moonBudCalyxInst.instanceMatrix.array as Float32Array;
+    const glowArr = this.world.moonBudGlowInst.instanceMatrix.array as Float32Array;
+    const glowColorAttr = this.world.moonBudGlowInst.instanceColor;
+    const glowColorArr = glowColorAttr ? (glowColorAttr.array as Float32Array) : null;
     for (let i = 0; i < budCount; i++) {
       const spot = MOON_BUD_SPOTS[i];
       const isBloomed = this.bloomedBudSet.has(spot.id);
@@ -6750,11 +7811,26 @@ export class OrbWeaverEngine {
       if (!skipStaticCalyx) {
         const calyxScaleXZ = 0.58 + cur * 0.56 + pulse * 0.5;
         const calyxScaleY = 0.62 + cur * 0.28;
-        _dummy.position.set(spot.x, by + 0.04, spot.z);
-        _dummy.rotation.set(0, i * 1.12 + elapsed * (isBloomed ? 0.12 : 0), 0);
-        _dummy.scale.set(calyxScaleXZ, calyxScaleY, calyxScaleXZ);
-        _dummy.updateMatrix();
-        this.world.moonBudCalyxInst.setMatrixAt(i, _dummy.matrix);
+        const yaw = i * 1.12 + elapsed * (isBloomed ? 0.12 : 0);
+        const cy = Math.cos(yaw);
+        const sy = Math.sin(yaw);
+        const off = i * 16;
+        calyxArr[off] = cy * calyxScaleXZ;
+        calyxArr[off + 1] = 0;
+        calyxArr[off + 2] = -sy * calyxScaleXZ;
+        calyxArr[off + 3] = 0;
+        calyxArr[off + 4] = 0;
+        calyxArr[off + 5] = calyxScaleY;
+        calyxArr[off + 6] = 0;
+        calyxArr[off + 7] = 0;
+        calyxArr[off + 8] = sy * calyxScaleXZ;
+        calyxArr[off + 9] = 0;
+        calyxArr[off + 10] = cy * calyxScaleXZ;
+        calyxArr[off + 11] = 0;
+        calyxArr[off + 12] = spot.x;
+        calyxArr[off + 13] = by + 0.04;
+        calyxArr[off + 14] = spot.z;
+        calyxArr[off + 15] = 1;
       }
 
       const coreScale = 0.48 + cur * 0.68 + pulse;
@@ -6762,10 +7838,12 @@ export class OrbWeaverEngine {
       _dummy.rotation.set(elapsed * 0.5, i * 0.85 + elapsed * 0.9, 0.2);
       _dummy.scale.setScalar(coreScale);
       _dummy.updateMatrix();
-      this.world.moonBudGlowInst.setMatrixAt(i, _dummy.matrix);
-      if (!budsSettled || floraColorsChanged) {
-        _dewTint.copy(_budDormantCol).lerp(_budBloomCol, cur);
-        this.world.moonBudGlowInst.setColorAt(i, _dewTint);
+      _dummy.matrix.toArray(glowArr, i * 16);
+      if (glowColorArr && (!budsSettled || floraColorsChanged)) {
+        const cOff = i * 3;
+        glowColorArr[cOff] = _budDormantCol.r + (_budBloomCol.r - _budDormantCol.r) * cur;
+        glowColorArr[cOff + 1] = _budDormantCol.g + (_budBloomCol.g - _budDormantCol.g) * cur;
+        glowColorArr[cOff + 2] = _budDormantCol.b + (_budBloomCol.b - _budDormantCol.b) * cur;
       }
     }
     this.moonBudsWasSettled = budsSettled;
@@ -6773,12 +7851,15 @@ export class OrbWeaverEngine {
       this.world.moonBudCalyxInst.instanceMatrix.needsUpdate = true;
     }
     this.world.moonBudGlowInst.instanceMatrix.needsUpdate = true;
-    if ((!budsSettled || floraColorsChanged) && this.world.moonBudGlowInst.instanceColor) {
-      this.world.moonBudGlowInst.instanceColor.needsUpdate = true;
+    if (glowColorAttr && (!budsSettled || floraColorsChanged)) {
+      glowColorAttr.needsUpdate = true;
     }
 
     const cacheCount = ROOT_CACHE_SPOTS.length;
     if (cCount < cacheCount || floraColorsChanged) {
+      const cacheArr = this.world.rootCacheAmberInst.instanceMatrix.array as Float32Array;
+      const cacheColorAttr = this.world.rootCacheAmberInst.instanceColor;
+      const cacheColorArr = cacheColorAttr ? (cacheColorAttr.array as Float32Array) : null;
       for (let i = 0; i < cacheCount; i++) {
         const spot = ROOT_CACHE_SPOTS[i];
         const found = this.foundCacheSet.has(spot.id);
@@ -6788,43 +7869,74 @@ export class OrbWeaverEngine {
         _dummy.rotation.set(0.28, i * 0.9 + (found ? 0 : elapsed * 0.85), 0.2);
         _dummy.scale.setScalar(found ? 0.24 : 1.0 + Math.sin(elapsed * 3.8 + i) * 0.06);
         _dummy.updateMatrix();
-        this.world.rootCacheAmberInst.setMatrixAt(i, _dummy.matrix);
-        if (floraColorsChanged) {
-          this.world.rootCacheAmberInst.setColorAt(i, found ? _cacheDoneCol : _cacheOpenCol);
+        _dummy.matrix.toArray(cacheArr, i * 16);
+        if (cacheColorArr && floraColorsChanged) {
+          const src = found ? _cacheDoneCol : _cacheOpenCol;
+          const cOff = i * 3;
+          cacheColorArr[cOff] = src.r;
+          cacheColorArr[cOff + 1] = src.g;
+          cacheColorArr[cOff + 2] = src.b;
         }
       }
       this.world.rootCacheAmberInst.instanceMatrix.needsUpdate = true;
-      if (floraColorsChanged && this.world.rootCacheAmberInst.instanceColor) {
-        this.world.rootCacheAmberInst.instanceColor.needsUpdate = true;
+      if (floraColorsChanged && cacheColorAttr) {
+        cacheColorAttr.needsUpdate = true;
       }
     }
 
     const mothCount = MOTH_COCOON_SPOTS.length;
+    const shellArr = this.world.mothCocoonShellInst.instanceMatrix.array as Float32Array;
+    const coreArr = this.world.mothCocoonCoreInst.instanceMatrix.array as Float32Array;
+    const coreColorAttr = this.world.mothCocoonCoreInst.instanceColor;
+    const coreColorArr = coreColorAttr ? (coreColorAttr.array as Float32Array) : null;
     for (let i = 0; i < mothCount; i++) {
       const spot = MOTH_COCOON_SPOTS[i];
       const found = this.foundMothSet.has(spot.id);
       const my = MOTH_COCOON_Y[i];
       const bob = found ? 0 : Math.sin(elapsed * 2.1 + i * 1.4) * 0.06;
       const yaw = elapsed * (found ? 0.2 : 0.65) + i * 0.9;
-      _dummy.position.set(spot.x, my + (found ? 0.14 : 0.38 + bob), spot.z);
+      const posY = my + (found ? 0.14 : 0.38 + bob);
+      const off = i * 16;
+
+      _dummy.position.set(spot.x, posY, spot.z);
       _dummy.rotation.set(0.18, yaw, 0.08);
       _dummy.scale.setScalar(found ? 0.36 : 1.0);
       _dummy.updateMatrix();
-      this.world.mothCocoonShellInst.setMatrixAt(i, _dummy.matrix);
+      _dummy.matrix.toArray(shellArr, off);
 
-      _dummy.position.set(spot.x, my + (found ? 0.14 : 0.38 + bob), spot.z);
-      _dummy.rotation.set(0, -yaw * 1.4, 0);
-      _dummy.scale.setScalar(found ? 0.25 : 0.95 + Math.sin(elapsed * 4.2 + i) * 0.14);
-      _dummy.updateMatrix();
-      this.world.mothCocoonCoreInst.setMatrixAt(i, _dummy.matrix);
-      if (floraColorsChanged) {
-        this.world.mothCocoonCoreInst.setColorAt(i, found ? _cocoonDoneCol : _cocoonOpenCol);
+      const coreYaw = -yaw * 1.4;
+      const coreScale = found ? 0.25 : 0.95 + Math.sin(elapsed * 4.2 + i) * 0.14;
+      const cy = Math.cos(coreYaw) * coreScale;
+      const sy = Math.sin(coreYaw) * coreScale;
+      coreArr[off] = cy;
+      coreArr[off + 1] = 0;
+      coreArr[off + 2] = -sy;
+      coreArr[off + 3] = 0;
+      coreArr[off + 4] = 0;
+      coreArr[off + 5] = coreScale;
+      coreArr[off + 6] = 0;
+      coreArr[off + 7] = 0;
+      coreArr[off + 8] = sy;
+      coreArr[off + 9] = 0;
+      coreArr[off + 10] = cy;
+      coreArr[off + 11] = 0;
+      coreArr[off + 12] = spot.x;
+      coreArr[off + 13] = posY;
+      coreArr[off + 14] = spot.z;
+      coreArr[off + 15] = 1;
+
+      if (coreColorArr && floraColorsChanged) {
+        const src = found ? _cocoonDoneCol : _cocoonOpenCol;
+        const cOff = i * 3;
+        coreColorArr[cOff] = src.r;
+        coreColorArr[cOff + 1] = src.g;
+        coreColorArr[cOff + 2] = src.b;
       }
     }
     this.world.mothCocoonShellInst.instanceMatrix.needsUpdate = true;
     this.world.mothCocoonCoreInst.instanceMatrix.needsUpdate = true;
-    if (floraColorsChanged && this.world.mothCocoonCoreInst.instanceColor) {
-      this.world.mothCocoonCoreInst.instanceColor.needsUpdate = true;
+    if (floraColorsChanged && coreColorAttr) {
+      coreColorAttr.needsUpdate = true;
     }
     if (floraColorsChanged) {
       this.lastFloraCounts[0] = bCount;
@@ -6834,36 +7946,47 @@ export class OrbWeaverEngine {
 
     // Chapter 3 Great Anchor Vertical Light-Beacons (pulsing over tall grass, surged by Silk Echo)
     const showBeacons = this.chapter === 'ch3_great_pattern';
-    for (let i = 0; i < this.world.greatAnchorBeacons.length; i++) {
-      const beacon = this.world.greatAnchorBeacons[i];
-      beacon.group.visible = showBeacons;
-      if (!showBeacons) continue;
-      let linkCount = 0;
-      for (let si = 0; si < this.strands.length; si++) {
-        const s = this.strands[si];
-        if (s.isBearing && (s.fromId === beacon.id || s.toId === beacon.id)) {
-          linkCount++;
+    if (showBeacons || this.lastCh3BeaconsVisible !== false) {
+      const beaconsChanged = this.lastCh3BeaconsVisible !== showBeacons;
+      this.lastCh3BeaconsVisible = showBeacons;
+      const beacons = this.world.greatAnchorBeacons;
+      for (let i = 0; i < beacons.length; i++) {
+        const beacon = beacons[i];
+        if (beaconsChanged) {
+          beacon.group.visible = showBeacons;
         }
+        if (!showBeacons) continue;
+        let linkCount = 0;
+        for (let si = 0; si < this.strands.length; si++) {
+          const s = this.strands[si];
+          if (s.isBearing && (s.fromId === beacon.id || s.toId === beacon.id)) {
+            linkCount++;
+          }
+        }
+        const isEchoBoosted = this.echoState.active;
+        const isComplete = linkCount >= 2;
+        const pulse = 0.5 + 0.5 * Math.sin(elapsed * (isEchoBoosted ? 7.5 : 3.2) + i * 1.4);
+        const beaconVisualState = (isComplete ? 2 : 0) | (isEchoBoosted ? 1 : 0);
+        if (this.lastBeaconVisualStates[i] !== beaconVisualState) {
+          this.lastBeaconVisualStates[i] = beaconVisualState;
+          beacon.beamMat.color.setHex(isComplete ? 0x6cc997 : isEchoBoosted ? 0xaafaff : 0x70f2ff);
+          beacon.haloMat.color.setHex(isComplete ? 0x8effc1 : 0xb8f6ff);
+          beacon.haloMat.emissive.setHex(isComplete ? 0x6cc997 : isEchoBoosted ? 0xaafaff : 0x5cd8ff);
+        }
+        beacon.beamMat.opacity = isComplete
+          ? 0.14 + pulse * 0.06
+          : isEchoBoosted
+            ? 0.54 + pulse * 0.16
+            : 0.24 + pulse * 0.14;
+        beacon.haloMat.emissiveIntensity = isComplete
+          ? 0.9
+          : isEchoBoosted
+            ? 2.9 + pulse * 0.6
+            : 1.5 + pulse * 0.45;
+        beacon.crown.rotation.y = elapsed * (isEchoBoosted ? 2.4 : 1.15) + i;
+        beacon.crown.position.y = 3.6 + Math.sin(elapsed * 2.6 + i) * 0.24;
+        beacon.crown.scale.setScalar(isComplete ? 0.65 : isEchoBoosted ? 1.58 : 1.0 + pulse * 0.2);
       }
-      const isEchoBoosted = this.echoState.active;
-      const isComplete = linkCount >= 2;
-      const pulse = 0.5 + 0.5 * Math.sin(elapsed * (isEchoBoosted ? 7.5 : 3.2) + i * 1.4);
-      beacon.beamMat.color.setHex(isComplete ? 0x6cc997 : isEchoBoosted ? 0xaafaff : 0x70f2ff);
-      beacon.haloMat.color.setHex(isComplete ? 0x8effc1 : 0xb8f6ff);
-      beacon.haloMat.emissive.setHex(isComplete ? 0x6cc997 : isEchoBoosted ? 0xaafaff : 0x5cd8ff);
-      beacon.beamMat.opacity = isComplete
-        ? 0.14 + pulse * 0.06
-        : isEchoBoosted
-          ? 0.54 + pulse * 0.16
-          : 0.24 + pulse * 0.14;
-      beacon.haloMat.emissiveIntensity = isComplete
-        ? 0.9
-        : isEchoBoosted
-          ? 2.9 + pulse * 0.6
-          : 1.5 + pulse * 0.45;
-      beacon.crown.rotation.y = elapsed * (isEchoBoosted ? 2.4 : 1.15) + i;
-      beacon.crown.position.y = 3.6 + Math.sin(elapsed * 2.6 + i) * 0.24;
-      beacon.crown.scale.setScalar(isComplete ? 0.65 : isEchoBoosted ? 1.58 : 1.0 + pulse * 0.2);
     }
   }
 
@@ -6880,6 +8003,8 @@ export class OrbWeaverEngine {
   private updatePondRipples(dt: number): void {
     if (!this.hasActivePondRipples) return;
     const inst = this.world.pondRipplesInst;
+    const arr = inst.instanceMatrix.array as Float32Array;
+    const renderRipples = this.currentRealm === 'hollow';
     let activeCount = 0;
     for (let i = 0; i < this.pondRipples.length; i++) {
       const r = this.pondRipples[i];
@@ -6889,18 +8014,33 @@ export class OrbWeaverEngine {
         r.active = false;
         continue;
       }
-      const prog = r.age / 1.35;
-      const scaleXZ = 0.25 + prog * 1.65;
-      _dummy.position.set(r.x, POND_WATER_Y + 0.018, r.z);
-      _dummy.rotation.set(0, 0, 0);
-      _dummy.scale.set(scaleXZ, 1, scaleXZ);
-      _dummy.updateMatrix();
-      inst.setMatrixAt(activeCount++, _dummy.matrix);
+      if (renderRipples) {
+        const prog = r.age / 1.35;
+        const scaleXZ = 0.25 + prog * 1.65;
+        const off = activeCount * 16;
+        arr[off] = scaleXZ;
+        arr[off + 1] = 0;
+        arr[off + 2] = 0;
+        arr[off + 3] = 0;
+        arr[off + 4] = 0;
+        arr[off + 5] = 1;
+        arr[off + 6] = 0;
+        arr[off + 7] = 0;
+        arr[off + 8] = 0;
+        arr[off + 9] = 0;
+        arr[off + 10] = scaleXZ;
+        arr[off + 11] = 0;
+        arr[off + 12] = r.x;
+        arr[off + 13] = POND_WATER_Y + 0.018;
+        arr[off + 14] = r.z;
+        arr[off + 15] = 1;
+      }
+      activeCount++;
     }
     inst.count = activeCount;
-    inst.visible = activeCount > 0;
+    inst.visible = renderRipples && activeCount > 0;
     this.hasActivePondRipples = activeCount > 0;
-    if (activeCount > 0) {
+    if (renderRipples && activeCount > 0) {
       inst.instanceMatrix.needsUpdate = true;
     }
   }
@@ -6908,7 +8048,7 @@ export class OrbWeaverEngine {
   private updateHeroRimLight(elapsed: number): void {
     const dx = this.spiderPos.x - this.camera.position.x;
     const dz = this.spiderPos.z - this.camera.position.z;
-    const len = Math.hypot(dx, dz) || 1;
+    const len = Math.sqrt(dx * dx + dz * dz) || 1;
     const fx = dx / len;
     const fz = dz / len;
     const rx = -fz;
@@ -6979,20 +8119,29 @@ export class OrbWeaverEngine {
     const horiz = Math.cos(this.camPitch) * dist;
     const vert = Math.sin(this.camPitch) * dist + vertBase;
 
+    if (
+      Math.abs(this.camAnchor.x - this.lastCamAnchorGroundX) > 0.04 ||
+      Math.abs(this.camAnchor.z - this.lastCamAnchorGroundZ) > 0.04 ||
+      this.currentRealm !== this.lastCamAnchorGroundRealm
+    ) {
+      this.lastCamAnchorGroundX = this.camAnchor.x;
+      this.lastCamAnchorGroundZ = this.camAnchor.z;
+      this.lastCamAnchorGroundRealm = this.currentRealm;
+      this.cachedCamAnchorGroundY = groundHeightAt(
+        this.camAnchor.x,
+        this.camAnchor.z,
+        this.currentRealm,
+      );
+    }
     _camDesired.set(
       this.camAnchor.x + sinYaw * horiz,
       Math.max(
-        groundHeightAt(this.camAnchor.x, this.camAnchor.z, this.currentRealm) + groundClearance,
+        this.cachedCamAnchorGroundY + groundClearance,
         this.camAnchor.y + vert,
       ),
       this.camAnchor.z + cosYaw * horiz,
     );
-    resolveObstacleCollisions(_camDesired, 0.46, this.world.colliders, {
-      minX: -42,
-      maxX: 42,
-      minZ: -42,
-      maxZ: 28,
-    });
+    resolveObstacleCollisions(_camDesired, 0.46, this.getActiveColliders(), _camBounds);
 
     const lookAhead = THREE.MathUtils.lerp(2.4, 0.05, closeFocusT);
     const lookY = THREE.MathUtils.lerp(0.92, 0.30, closeFocusT);
@@ -7021,13 +8170,11 @@ export class OrbWeaverEngine {
       this.camera.rotateZ(shake.rotZ);
       this.camera.rotateX(shake.rotX);
     }
-    const targetFov = computeDynamicCameraFov({
-      baseFov: 50,
-      isSprinting: this.isSprinting,
-      isDashing: this.dashTimer > 0,
-      isSailGliding: this.isSailGliding,
-      reducedEffects: this.settings.reducedEffects,
-    });
+    _dynFovInput.isSprinting = this.isSprinting;
+    _dynFovInput.isDashing = this.dashTimer > 0;
+    _dynFovInput.isSailGliding = this.isSailGliding;
+    _dynFovInput.reducedEffects = this.settings.reducedEffects;
+    const targetFov = computeDynamicCameraFov(_dynFovInput);
     const nextFov = THREE.MathUtils.damp(this.camera.fov, targetFov, 7.5, dt);
     if (Math.abs(nextFov - this.camera.fov) > 0.015) {
       this.camera.fov = nextFov;
@@ -7042,15 +8189,17 @@ export class OrbWeaverEngine {
     const prevCount = this.prevMotesVisibleCount;
     const camPos = this.camera.position;
     const parity = this.vfxFrameParity & 1;
+    const arr = this.motesMesh.instanceMatrix.array as Float32Array;
 
     for (let i = 0; i < this.motes.length; i++) {
       const m = this.motes[i];
       if (!m.active || (m.ambient && ambientShown >= this.activeAmbientMotesLimit)) {
         if (i < prevCount) {
-          _dummy.position.set(0, -100, 0);
-          _dummy.scale.setScalar(0.001);
-          _dummy.updateMatrix();
-          this.motesMesh.setMatrixAt(i, _dummy.matrix);
+          const o = i * 16;
+          arr[o] = 0.001; arr[o + 1] = 0; arr[o + 2] = 0; arr[o + 3] = 0;
+          arr[o + 4] = 0; arr[o + 5] = 0.001; arr[o + 6] = 0; arr[o + 7] = 0;
+          arr[o + 8] = 0; arr[o + 9] = 0; arr[o + 10] = 0.001; arr[o + 11] = 0;
+          arr[o + 12] = 0; arr[o + 13] = -100; arr[o + 14] = 0; arr[o + 15] = 1;
           anyUpdated = true;
         }
         continue;
@@ -7102,10 +8251,12 @@ export class OrbWeaverEngine {
       const fade = m.ambient
         ? 0.75 + Math.sin(elapsed * 2 + i) * 0.25
         : Math.max(0, 1 - m.life / m.maxLife);
-      _dummy.position.copy(m.pos);
-      _dummy.scale.setScalar(m.scale * fade);
-      _dummy.updateMatrix();
-      this.motesMesh.setMatrixAt(i, _dummy.matrix);
+      const s = m.scale * fade;
+      const o = i * 16;
+      arr[o] = s; arr[o + 1] = 0; arr[o + 2] = 0; arr[o + 3] = 0;
+      arr[o + 4] = 0; arr[o + 5] = s; arr[o + 6] = 0; arr[o + 7] = 0;
+      arr[o + 8] = 0; arr[o + 9] = 0; arr[o + 10] = s; arr[o + 11] = 0;
+      arr[o + 12] = m.pos.x; arr[o + 13] = m.pos.y; arr[o + 14] = m.pos.z; arr[o + 15] = 1;
       anyUpdated = true;
     }
     const nextCount = Math.max(0, maxUsedIdx + 1);
@@ -7131,6 +8282,12 @@ export class OrbWeaverEngine {
       ? Math.min(0.42, 0.08 + strength * 0.34 + (this.windWarning ? 0.08 : 0))
       : 0.05;
     const speedMult = this.weather === 'gusty' ? 2.6 : this.windWarning ? 1.55 : 0.7;
+    const sy = show ? 0.8 + strength * 0.65 : 0.35;
+    const xScaleBase = 0.55 + strength * 1.45;
+    const arr = inst.instanceMatrix.array as Float32Array;
+    const r0 = _windBasisEls[0]; const r1 = _windBasisEls[1]; const r2 = _windBasisEls[2];
+    const r4 = _windBasisEls[4] * sy; const r5 = _windBasisEls[5] * sy; const r6 = _windBasisEls[6] * sy;
+    const r8 = _windBasisEls[8]; const r9 = _windBasisEls[9]; const r10 = _windBasisEls[10];
 
     for (let i = 0; i < this.windStreaks.length; i++) {
       const ws = this.windStreaks[i];
@@ -7139,17 +8296,15 @@ export class OrbWeaverEngine {
       if (ws.x > 34) ws.x = -34;
       if (ws.z > 20) ws.z = -34;
 
-      _dummy.position.set(
-        ws.x,
-        ws.y + Math.sin(elapsed * 2.4 + ws.phase) * 0.14,
-        ws.z,
-      );
-      _dummy.rotation.set(0.18, -0.26, 0.04);
-      const sx = ws.len * (0.55 + strength * 1.45);
-      const sy = show ? 0.8 + strength * 0.65 : 0.35;
-      _dummy.scale.set(sx, sy, 1);
-      _dummy.updateMatrix();
-      inst.setMatrixAt(i, _dummy.matrix);
+      const sx = ws.len * xScaleBase;
+      const o = i * 16;
+      arr[o] = r0 * sx; arr[o + 1] = r1 * sx; arr[o + 2] = r2 * sx; arr[o + 3] = 0;
+      arr[o + 4] = r4; arr[o + 5] = r5; arr[o + 6] = r6; arr[o + 7] = 0;
+      arr[o + 8] = r8; arr[o + 9] = r9; arr[o + 10] = r10; arr[o + 11] = 0;
+      arr[o + 12] = ws.x;
+      arr[o + 13] = ws.y + Math.sin(elapsed * 2.4 + ws.phase) * 0.14;
+      arr[o + 14] = ws.z;
+      arr[o + 15] = 1;
     }
     inst.instanceMatrix.needsUpdate = true;
   }
@@ -7170,13 +8325,20 @@ export class OrbWeaverEngine {
 
     const count = rainInst.count;
     const centerX = this.spiderPos.x;
+    const centerY = this.spiderPos.y;
     const centerZ = this.spiderPos.z;
     const fallScale = isStorm ? 1.38 : 1.0;
+    const sy = isStorm ? 1.3 : 1.0;
+    const windTilt = this.windStrength * 0.22;
+    const windDx = this.windStrength * 2.2 * dt;
+    const cosY = Math.cos(this.camYaw);
+    const sinY = Math.sin(this.camYaw);
+    const arr = rainInst.instanceMatrix.array as Float32Array;
 
     for (let i = 0; i < count; i++) {
       const r = this.rainDrops[i];
       r.y -= r.speed * fallScale * dt;
-      r.x += this.windStrength * 2.2 * dt;
+      r.x += windDx;
       if (r.y < -0.5) {
         r.y = 10.5 + (i % 4) * 0.5;
         r.x = (((i * 3.7) % 28) - 14);
@@ -7184,11 +8346,26 @@ export class OrbWeaverEngine {
       }
       if (r.x > 14) r.x -= 28;
 
-      _dummy.position.set(centerX + r.x, this.spiderPos.y + r.y, centerZ + r.z);
-      _dummy.rotation.set(0, this.camYaw, r.tilt + this.windStrength * 0.22);
-      _dummy.scale.set(1, isStorm ? 1.3 : 1.0, 1);
-      _dummy.updateMatrix();
-      rainInst.setMatrixAt(i, _dummy.matrix);
+      const tilt = r.tilt + windTilt;
+      const cosT = Math.cos(tilt);
+      const sinT = Math.sin(tilt);
+      const o = i * 16;
+      arr[o] = cosY * cosT;
+      arr[o + 1] = sinT;
+      arr[o + 2] = -sinY * cosT;
+      arr[o + 3] = 0;
+      arr[o + 4] = -cosY * sinT * sy;
+      arr[o + 5] = cosT * sy;
+      arr[o + 6] = sinY * sinT * sy;
+      arr[o + 7] = 0;
+      arr[o + 8] = sinY;
+      arr[o + 9] = 0;
+      arr[o + 10] = cosY;
+      arr[o + 11] = 0;
+      arr[o + 12] = centerX + r.x;
+      arr[o + 13] = centerY + r.y;
+      arr[o + 14] = centerZ + r.z;
+      arr[o + 15] = 1;
     }
     rainInst.instanceMatrix.needsUpdate = true;
   }
@@ -7228,13 +8405,17 @@ export class OrbWeaverEngine {
     const harvestCode = this.settings.bindings.harvest[0] || 'KeyF';
     const grappleCode = this.settings.bindings.grapple[0] || 'KeyQ';
 
-    let formatKey: string;
+    let targetId = '';
     let actionKind: 'fly' | 'close' | 'repair' | 'extend' | 'attach' | 'grapple';
+    let bindPrimary = interactCode;
+    let bindSecondary = '';
 
     if (nearFly) {
       _v1.set(nearFly.pos.x, nearFly.pos.y + 0.48, nearFly.pos.z);
       actionKind = 'fly';
-      formatKey = `fly|${this.settings.language}|${harvestCode}|${interactCode}`;
+      targetId = 'fly';
+      bindPrimary = harvestCode;
+      bindSecondary = interactCode;
     } else if (nearAnchor) {
       _v1.set(nearAnchor.position.x, nearAnchor.position.y + 0.56, nearAnchor.position.z);
       const canClose = Boolean(
@@ -7256,11 +8437,12 @@ export class OrbWeaverEngine {
       } else {
         actionKind = 'attach';
       }
-      formatKey = `anc|${actionKind}|${nearAnchor.id}|${this.settings.language}|${interactCode}`;
+      targetId = nearAnchor.id;
     } else if (grappleTarget) {
       _v1.set(grappleTarget.position.x, grappleTarget.position.y + 0.6, grappleTarget.position.z);
       actionKind = 'grapple';
-      formatKey = `grp|${grappleTarget.id}|${this.settings.language}|${grappleCode}`;
+      targetId = grappleTarget.id;
+      bindPrimary = grappleCode;
     } else {
       this.clearWorldPromptIfActive();
       return;
@@ -7268,11 +8450,18 @@ export class OrbWeaverEngine {
 
     let text: string;
     let accent: WorldPromptData['accent'];
-    if (formatKey === this.lastPromptFormatKey) {
+    const lang = this.settings.language;
+    if (
+      actionKind === this.lastPromptKind &&
+      targetId === this.lastPromptTargetId &&
+      lang === this.lastPromptLang &&
+      bindPrimary === this.lastPromptBindPrimary &&
+      bindSecondary === this.lastPromptBindSecondary
+    ) {
       text = this.lastPromptFormattedText;
       accent = this.lastPromptFormattedAccent;
     } else {
-      const t = getTranslations(this.settings.language);
+      const t = getTranslations(lang);
       if (actionKind === 'fly') {
         const interactKey = formatInputCode(interactCode);
         const harvestKey = formatInputCode(harvestCode);
@@ -7303,7 +8492,11 @@ export class OrbWeaverEngine {
         text = '';
         accent = 'default';
       }
-      this.lastPromptFormatKey = formatKey;
+      this.lastPromptKind = actionKind;
+      this.lastPromptTargetId = targetId;
+      this.lastPromptLang = lang;
+      this.lastPromptBindPrimary = bindPrimary;
+      this.lastPromptBindSecondary = bindSecondary;
       this.lastPromptFormattedText = text;
       this.lastPromptFormattedAccent = accent;
     }
@@ -7482,7 +8675,7 @@ export class OrbWeaverEngine {
     }
 
     const waspActive = this.waspState !== 'absent' && this.waspState !== 'departed';
-    const waspDistExact = this.waspPos.distanceTo(this.spiderPos);
+    const waspDistExact = waspActive ? this.waspPos.distanceTo(this.spiderPos) : 999;
     const waspAlertLevel = !waspActive
       ? 0
       : this.waspState === 'dive'
@@ -7502,8 +8695,8 @@ export class OrbWeaverEngine {
       _v1.project(this.camera);
       if (_v1.z >= -1 && _v1.z <= 1) {
         spiderScreenPos = {
-          xPct: THREE.MathUtils.clamp((_v1.x * 0.5 + 0.5) * 100, 14, 86),
-          yPct: THREE.MathUtils.clamp((-_v1.y * 0.5 + 0.5) * 100, 16, 78),
+          xPct: Math.round(THREE.MathUtils.clamp((_v1.x * 0.5 + 0.5) * 100, 14, 86) * 10) / 10,
+          yPct: Math.round(THREE.MathUtils.clamp((-_v1.y * 0.5 + 0.5) * 100, 16, 78) * 10) / 10,
         };
       }
     }
@@ -7680,6 +8873,49 @@ export class OrbWeaverEngine {
             });
           }
         }
+      } else if (this.currentAct === 'greenhouse') {
+        for (let pi = 0; pi < GREENHOUSE_PRISM_SPOTS.length; pi++) {
+          if (this.greenhouseState.prismsAligned[pi]) continue;
+          const r = projectToRadarCoords(_radarPlayerPos, this.camYaw, GREENHOUSE_PRISM_SPOTS[pi], 26, _radarCoordOut);
+          radarBlips.push({ id: `gh_prism_${pi}`, kind: 'shard', x: r.x, z: r.z, active: true });
+        }
+        if (!this.greenhouseState.verzilClueFound) {
+          const r = projectToRadarCoords(_radarPlayerPos, this.camYaw, GREENHOUSE_VERZIL_CLUE_POS, 26, _radarCoordOut);
+          radarBlips.push({ id: 'gh_verzil_clue', kind: 'cache', x: r.x, z: r.z, active: true });
+        }
+      } else if (this.currentAct === 'underhive') {
+        for (let vi = 0; vi < UNDERHIVE_VENT_SPOTS.length; vi++) {
+          if (this.underhiveState.ventsMuffled[vi]) continue;
+          const r = projectToRadarCoords(_radarPlayerPos, this.camYaw, UNDERHIVE_VENT_SPOTS[vi], 26, _radarCoordOut);
+          radarBlips.push({ id: `uh_vent_${vi}`, kind: 'shard', x: r.x, z: r.z, active: true });
+        }
+        if (!this.underhiveState.completed) {
+          const r = projectToRadarCoords(_radarPlayerPos, this.camYaw, UNDERHIVE_QUEEN_POS, 26, _radarCoordOut);
+          radarBlips.push({ id: 'uh_queen', kind: 'boss', x: r.x, z: r.z, active: this.underhiveState.queenCalmProgress < 1 });
+        }
+      } else if (this.currentAct === 'memory') {
+        const spots = [
+          { id: 'mem_wind', done: this.memoryState.vortexTrialDone, pos: MEMORY_TRIAL_SPOTS.wind },
+          { id: 'mem_mirror', done: this.memoryState.mirrorTrialDone, pos: MEMORY_TRIAL_SPOTS.mirror },
+          { id: 'mem_violin', done: this.memoryState.violinTrialDone, pos: MEMORY_TRIAL_SPOTS.violin },
+          { id: 'mem_air', done: this.memoryState.airborneTrialDone, pos: MEMORY_TRIAL_SPOTS.air },
+        ];
+        for (let ti = 0; ti < spots.length; ti++) {
+          if (spots[ti].done) continue;
+          const r = projectToRadarCoords(_radarPlayerPos, this.camYaw, spots[ti].pos, 26, _radarCoordOut);
+          radarBlips.push({ id: spots[ti].id, kind: 'shard', x: r.x, z: r.z, active: true });
+        }
+      } else if (this.currentAct === 'winter') {
+        for (let bi = 0; bi < WINTER_BRAZIER_SPOTS.length; bi++) {
+          if (this.winterState.braziersLit[bi]) continue;
+          const r = projectToRadarCoords(_radarPlayerPos, this.camYaw, WINTER_BRAZIER_SPOTS[bi], 26, _radarCoordOut);
+          radarBlips.push({ id: `win_brazier_${bi}`, kind: 'cache', x: r.x, z: r.z, active: true });
+        }
+        for (let ci = 0; ci < WINTER_CROWN_STAR_SPOTS.length; ci++) {
+          if (this.winterState.crownStarsWoven[ci]) continue;
+          const r = projectToRadarCoords(_radarPlayerPos, this.camYaw, WINTER_CROWN_STAR_SPOTS[ci], 26, _radarCoordOut);
+          radarBlips.push({ id: `win_crown_${ci}`, kind: 'shard', x: r.x, z: r.z, active: true });
+        }
       }
     }
 
@@ -7763,11 +8999,26 @@ export class OrbWeaverEngine {
       ((Math.min(255, totalSpeciesCaught) & 0xff) << 8) |
       ((this.acousticTrial.catchesInMist & 0xff) << 16) |
       ((this.moonBudsState.bloomedIds.length & 0xff) << 24);
+    const ghPrismBits =
+      (this.greenhouseState.prismsAligned[0] ? 1 : 0) |
+      (this.greenhouseState.prismsAligned[1] ? 2 : 0) |
+      (this.greenhouseState.prismsAligned[2] ? 4 : 0) |
+      (this.greenhouseState.verzilClueFound ? 8 : 0);
+    const uhBits =
+      (this.underhiveState.ventsMuffled[0] ? 1 : 0) |
+      (this.underhiveState.ventsMuffled[1] ? 2 : 0) |
+      (this.underhiveState.ventsMuffled[2] ? 4 : 0) |
+      (this.underhiveState.completed ? 8 : 0);
     const lorePackedB =
       (this.rootCacheQuest.foundIds.length & 0xf) |
       ((this.mothMemory.foundIds.length & 0xf) << 4) |
       ((this.act2State.fieldShardsFound.length & 0xf) << 8) |
-      ((this.act4State.lunarSeamsDone & 0xff) << 12);
+      ((this.act4State.lunarSeamsDone & 0xf) << 12) |
+      ((ghPrismBits & 0xf) << 16) |
+      ((uhBits & 0xf) << 20) |
+      ((this.memoryState.dualEchoStacks & 0x7) << 24) |
+      ((this.winterState.braziersLit.filter(Boolean).length & 0x3) << 27) |
+      ((this.winterState.winterPeaceUnlocked ? 1 : 0) << 29);
 
     if (
       this.chapter !== this.lastLoreChapter ||
@@ -7803,10 +9054,20 @@ export class OrbWeaverEngine {
         act4State: this.act4State,
         patternMemory: this.patternMemory,
       });
+      const expansionChronicles = computeExpansionChronicles({
+        greenhouseState: this.greenhouseState,
+        underhiveState: this.underhiveState,
+        memoryState: this.memoryState,
+        winterState: this.winterState,
+      });
       const combined = [...baseLore];
       for (let ci = 0; ci < campaignChronicles.length; ci++) {
         const cid = campaignChronicles[ci];
         if (CAMPAIGN_CHRONICLE_SET.has(cid)) combined.push(cid);
+      }
+      for (let ei = 0; ei < expansionChronicles.length; ei++) {
+        const eid = expansionChronicles[ei];
+        if (EXPANSION_CHRONICLE_SET.has(eid)) combined.push(eid);
       }
       this.cachedUnlockedLoreIds = combined;
     }
@@ -7947,6 +9208,25 @@ export class OrbWeaverEngine {
         ...this.act4State,
         zereshkiUnwoven: [...this.act4State.zereshkiUnwoven] as [
           boolean,
+          boolean,
+          boolean,
+          boolean,
+          boolean,
+        ],
+      },
+      greenhouseState: {
+        ...this.greenhouseState,
+        prismsAligned: [...this.greenhouseState.prismsAligned] as [boolean, boolean, boolean],
+      },
+      underhiveState: {
+        ...this.underhiveState,
+        ventsMuffled: [...this.underhiveState.ventsMuffled] as [boolean, boolean, boolean],
+      },
+      memoryState: { ...this.memoryState },
+      winterState: {
+        ...this.winterState,
+        braziersLit: [...this.winterState.braziersLit] as [boolean, boolean, boolean],
+        crownStarsWoven: [...this.winterState.crownStarsWoven] as [
           boolean,
           boolean,
           boolean,
@@ -8094,9 +9374,15 @@ export class OrbWeaverEngine {
     this.clearDynamicWebMeshes();
 
     for (let i = 0; i < this.flies.length; i++) {
+      this.flies[i].rig.dispose?.();
       this.scene?.remove(this.flies[i].rig.root);
     }
     this.flies = [];
+    this.flyRigPool.forEach((bucket) => {
+      for (let i = 0; i < bucket.length; i++) {
+        bucket[i].dispose?.();
+      }
+    });
     this.flyRigPool.clear();
 
     if (this.trailingFilamentMesh) {

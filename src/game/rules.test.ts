@@ -121,6 +121,31 @@ import {
   type NearMissAirWakeResult,
   type QueenSleepStepResult,
   type StormSkyHazardStepResult,
+  EXPANSION_CHRONICLE_IDS,
+  GREENHOUSE_PRISM_SPOTS,
+  GREENHOUSE_VERZIL_CLUE_POS,
+  INITIAL_GREENHOUSE_STATE,
+  INITIAL_MEMORY_STATE,
+  INITIAL_UNDERHIVE_STATE,
+  INITIAL_WINTER_STATE,
+  MEMORY_TRIAL_SPOTS,
+  UNDERHIVE_QUEEN_POS,
+  UNDERHIVE_SHRINE_POS,
+  UNDERHIVE_VENT_SPOTS,
+  WINTER_BRAZIER_SPOTS,
+  WINTER_CROWN_STAR_SPOTS,
+  applyUnderhiveEnding,
+  computeDualAnchorEchoBonus,
+  computeExpansionChronicles,
+  computeFrostMoveScale,
+  computeWinterSailUpdraft,
+  stepGreenhousePrism,
+  stepMemoryTrial,
+  stepQueenRebellion,
+  stepUnderhiveVent,
+  stepWinterCrownStar,
+  stepWinterFrostThermal,
+  type WinterFrostStepResult,
 } from './rules';
 import {
   DEFAULT_BINDINGS,
@@ -2554,6 +2579,307 @@ test('Guide Mode defaults ON, persists false cleanly, and provides localized lab
     assert.ok(t.guideModeOffTag.length > 0);
     assert.ok(t.guideModeLabel.length > 0);
     assert.ok(t.guideModeDesc.length > 0);
+  }
+});
+
+test('Cycle 2 Pass 4 computeSpiderBiomechanics computes clamped inertial abdomenYawLag & abdomenRollLag', () => {
+  const out = {
+    gaitFreq: 0,
+    strideAmp: 0,
+    turnBankRoll: 0,
+    forwardPitch: 0,
+    swimFactor: 0,
+    fencingFactor: 0,
+    shootKick: 0,
+    blinkWeight: 0,
+    gazeYaw: 0,
+    gazePitch: 0,
+    lipAperture: 0,
+    fingerCurl: 0,
+    browTilt: 0,
+    sailFlex: 0,
+    parryArc: 0,
+    abdomenYawLag: 0,
+    abdomenRollLag: 0,
+  };
+  const glidingTurn = computeSpiderBiomechanics(
+    {
+      elapsed: 1.0,
+      isMoving: true,
+      isSprinting: false,
+      isGrounded: false,
+      velY: -1.5,
+      yawRate: 2.0,
+      terrainPitch: 0,
+      terrainRoll: 0,
+      isSwimming: false,
+      isSailGliding: true,
+      isFencing: false,
+      combatBlend: 0,
+      shootRecoil: 0,
+      fearIntensity: 0,
+      isSpeaking: false,
+      nearAnchor: false,
+      gazeYawDelta: 0,
+      gazePitchDelta: 0,
+    },
+    out,
+  );
+  assert.equal(glidingTurn, out);
+  assert.ok(glidingTurn.abdomenYawLag < -0.15 && glidingTurn.abdomenYawLag >= -0.26);
+  assert.ok(glidingTurn.abdomenRollLag > 0.05 && glidingTurn.abdomenRollLag <= 0.18);
+
+  const extremeTurn = computeSpiderBiomechanics(
+    {
+      elapsed: 1.0,
+      isMoving: true,
+      isSprinting: true,
+      isGrounded: true,
+      velY: 0,
+      yawRate: -15.0,
+      terrainPitch: 0,
+      terrainRoll: 0,
+      isSwimming: false,
+      isSailGliding: false,
+      isFencing: false,
+      combatBlend: 0,
+      shootRecoil: 0,
+      fearIntensity: 0,
+      isSpeaking: false,
+      nearAnchor: false,
+      gazeYawDelta: 0,
+      gazePitchDelta: 0,
+    },
+    out,
+  );
+  assert.equal(extremeTurn.abdomenYawLag, 0.26);
+  assert.equal(extremeTurn.abdomenRollLag, -0.18);
+});
+
+test('Expansion 1 (Greenhouse): prism alignment is idempotent and completes when Verzil clue is found', () => {
+  assert.equal(GREENHOUSE_PRISM_SPOTS.length, 3);
+  assert.equal(GREENHOUSE_VERZIL_CLUE_POS.x, -3.2);
+
+  let state = INITIAL_GREENHOUSE_STATE;
+  const first = stepGreenhousePrism(state, 0);
+  assert.equal(first.newlyAligned, true);
+  assert.equal(first.allDone, false);
+  assert.equal(first.next.completed, false);
+
+  const dup = stepGreenhousePrism(first.next, 0);
+  assert.equal(dup.newlyAligned, false);
+  assert.equal(dup.next, first.next);
+
+  state = { ...first.next, verzilClueFound: true };
+  const second = stepGreenhousePrism(state, 1);
+  assert.equal(second.newlyAligned, true);
+  assert.equal(second.allDone, false);
+  assert.equal(second.next.completed, false);
+
+  const third = stepGreenhousePrism(second.next, 2);
+  assert.equal(third.newlyAligned, true);
+  assert.equal(third.allDone, true);
+  assert.equal(third.next.completed, true);
+});
+
+test('Expansion 2 (Underhive): muffling 3 vents unlocks throne, rebellion calms Queen, and Pact/Seal resolves ending', () => {
+  assert.equal(UNDERHIVE_VENT_SPOTS.length, 3);
+  assert.equal(UNDERHIVE_SHRINE_POS.z, -10.4);
+  assert.equal(UNDERHIVE_QUEEN_POS.z, -13.6);
+
+  let st = INITIAL_UNDERHIVE_STATE;
+  const v0 = stepUnderhiveVent(st, 0);
+  assert.equal(v0.newlyMuffled, true);
+  assert.equal(v0.allVentsMuffled, false);
+  assert.equal(v0.next.rebellionPhase, 'catacombs');
+
+  const v0Dup = stepUnderhiveVent(v0.next, 0);
+  assert.equal(v0Dup.newlyMuffled, false);
+
+  const v1 = stepUnderhiveVent(v0.next, 1);
+  const v2 = stepUnderhiveVent(v1.next, 2);
+  assert.equal(v2.allVentsMuffled, true);
+  assert.equal(v2.next.rebellionPhase, 'throne');
+
+  // Loud move raises hiveAlert, calm decays it
+  const alertStep = stepQueenRebellion({
+    state: v2.next,
+    snareCastNearQueen: false,
+    araneaAssisted: false,
+    dt: 1.0,
+    loudMoveNearQueen: true,
+  });
+  assert.ok(alertStep.next.hiveAlert > 0.25);
+
+  const unassisted = stepQueenRebellion({
+    state: alertStep.next,
+    snareCastNearQueen: true,
+    araneaAssisted: false,
+    dt: 0.1,
+    loudMoveNearQueen: false,
+  });
+  assert.equal(unassisted.next.queenCalmProgress, 0.34);
+  assert.equal(unassisted.justCalmed, false);
+
+  const assisted1 = stepQueenRebellion({
+    state: unassisted.next,
+    snareCastNearQueen: true,
+    araneaAssisted: true,
+    dt: 0.1,
+    loudMoveNearQueen: false,
+  });
+  assert.equal(assisted1.next.araneaSnareCharged, true);
+  assert.equal(assisted1.next.queenCalmProgress, 0.86);
+  assert.equal(assisted1.justCalmed, false);
+
+  const assisted2 = stepQueenRebellion({
+    state: assisted1.next,
+    snareCastNearQueen: true,
+    araneaAssisted: true,
+    dt: 0.1,
+    loudMoveNearQueen: false,
+  });
+  assert.equal(assisted2.next.queenCalmProgress, 1);
+  assert.equal(assisted2.justCalmed, true);
+
+  const pactEnding = applyUnderhiveEnding(assisted2.next, 'pact');
+  assert.equal(pactEnding.endingChoice, 'pact');
+  assert.equal(pactEnding.rebellionPhase, 'resolved');
+  assert.equal(pactEnding.completed, true);
+
+  const sealEnding = applyUnderhiveEnding(assisted2.next, 'seal');
+  assert.equal(sealEnding.endingChoice, 'seal');
+  assert.equal(sealEnding.rebellionPhase, 'resolved');
+  assert.equal(sealEnding.completed, true);
+});
+
+test('Expansion 3 (Memory Hollow): 4 elemental trials stack Dual-Anchor Echo bonuses cleanly', () => {
+  assert.ok(MEMORY_TRIAL_SPOTS.wind && MEMORY_TRIAL_SPOTS.mirror && MEMORY_TRIAL_SPOTS.violin && MEMORY_TRIAL_SPOTS.air);
+  let mem = INITIAL_MEMORY_STATE;
+  assert.deepEqual(computeDualAnchorEchoBonus(mem), {
+    echoSilkRefund: 0,
+    cooldownReductionScale: 1,
+  });
+
+  const t1 = stepMemoryTrial(mem, 'vortex');
+  assert.equal(t1.newlyCompletedTrial, true);
+  assert.equal(t1.allTrialsDone, false);
+  assert.equal(t1.next.dualEchoStacks, 1);
+
+  const t1Dup = stepMemoryTrial(t1.next, 'vortex');
+  assert.equal(t1Dup.newlyCompletedTrial, false);
+  assert.equal(t1Dup.next.dualEchoStacks, 1);
+
+  const t2 = stepMemoryTrial(t1.next, 'mirror');
+  const t3 = stepMemoryTrial(t2.next, 'violin');
+  const t4 = stepMemoryTrial(t3.next, 'airborne');
+  assert.equal(t4.allTrialsDone, true);
+  assert.equal(t4.next.dualEchoStacks, 4);
+  assert.equal(t4.next.uspokhMemoryUnlocked, true);
+  assert.equal(t4.next.completed, true);
+
+  const bonus = computeDualAnchorEchoBonus(t4.next);
+  assert.equal(bonus.echoSilkRefund, 8);
+  assert.ok(Math.abs(bonus.cooldownReductionScale - 0.6) < 1e-6);
+});
+
+test('Expansion 4 (Winter Canopy): thermal frost, move scale, updraft lift, and 4-star Winter Crown work as specified', () => {
+  assert.equal(WINTER_BRAZIER_SPOTS.length, 3);
+  assert.equal(WINTER_CROWN_STAR_SPOTS.length, 4);
+
+  const out: WinterFrostStepResult = { next: { ...INITIAL_WINTER_STATE }, frostWarningTriggered: false };
+  const working: typeof INITIAL_WINTER_STATE = { ...INITIAL_WINTER_STATE, frostLevel: 0.7 };
+  stepWinterFrostThermal(
+    {
+      state: working,
+      nearBrazier: false,
+      weather: 'stormy',
+      windStrength: 1.0,
+      dt: 0.5,
+    },
+    out,
+  );
+  assert.ok(out.next.frostLevel >= 0.72);
+  assert.equal(out.frostWarningTriggered, true);
+
+  // Near brazier thaws smoothly
+  const beforeThaw = out.next.frostLevel;
+  stepWinterFrostThermal(
+    {
+      state: working,
+      nearBrazier: true,
+      weather: 'stormy',
+      windStrength: 1.0,
+      dt: 1.0,
+    },
+    out,
+  );
+  assert.ok(out.next.frostLevel < beforeThaw);
+  assert.equal(out.next.nearAmberBrazier, true);
+
+  // Frost move scale stays 1.0 up to 0.35 frost and floors at 0.68 at max frost
+  assert.equal(computeFrostMoveScale(0.2), 1.0);
+  assert.equal(computeFrostMoveScale(0.35), 1.0);
+  assert.ok(Math.abs(computeFrostMoveScale(1.0) - 0.68) < 1e-6);
+
+  // Updraft lift only engages during Winter + nearUpdraft + isSailGliding
+  assert.equal(
+    computeWinterSailUpdraft({ isWinter: false, nearUpdraft: true, isSailGliding: true, windStrength: 0.5, dt: 0.2 }),
+    0,
+  );
+  assert.equal(
+    computeWinterSailUpdraft({ isWinter: true, nearUpdraft: true, isSailGliding: false, windStrength: 0.5, dt: 0.2 }),
+    0,
+  );
+  assert.ok(
+    computeWinterSailUpdraft({ isWinter: true, nearUpdraft: true, isSailGliding: true, windStrength: 0.5, dt: 0.2 }) > 1.0,
+  );
+
+  // Weaving all 4 Winter Crown stars restores comet beam, unlocks peace, and clears frost
+  let win = { ...INITIAL_WINTER_STATE, frostLevel: 0.8 };
+  const s0 = stepWinterCrownStar(win, 0);
+  const s1 = stepWinterCrownStar(s0.next, 1);
+  const s2 = stepWinterCrownStar(s1.next, 2);
+  const s3 = stepWinterCrownStar(s2.next, 3);
+  assert.equal(s3.newlyWoven, true);
+  assert.equal(s3.allCrownComplete, true);
+  assert.equal(s3.next.cometBeamRestored, true);
+  assert.equal(s3.next.winterPeaceUnlocked, true);
+  assert.equal(s3.next.frostLevel, 0);
+});
+
+test('computeExpansionChronicles tracks all 6 expansion milestones and i18n covers expansion acts in all 16 languages', () => {
+  assert.equal(EXPANSION_CHRONICLE_IDS.length, 6);
+  const empty = computeExpansionChronicles({
+    greenhouseState: INITIAL_GREENHOUSE_STATE,
+    underhiveState: INITIAL_UNDERHIVE_STATE,
+    memoryState: INITIAL_MEMORY_STATE,
+    winterState: INITIAL_WINTER_STATE,
+  });
+  assert.deepEqual(empty, []);
+
+  const all = computeExpansionChronicles({
+    greenhouseState: { ...INITIAL_GREENHOUSE_STATE, prismsAligned: [true, true, true], verzilClueFound: true, completed: true },
+    underhiveState: { ...INITIAL_UNDERHIVE_STATE, ventsMuffled: [true, false, false], endingChoice: 'pact', completed: true },
+    memoryState: { ...INITIAL_MEMORY_STATE, dualEchoStacks: 2 },
+    winterState: { ...INITIAL_WINTER_STATE, braziersLit: [true, false, false], winterPeaceUnlocked: true },
+  });
+  assert.deepEqual(all, [...EXPANSION_CHRONICLE_IDS]);
+
+  for (const opt of LANGUAGE_OPTIONS) {
+    const t = getTranslations(opt.code);
+    for (const act of ['act1', 'act2', 'act3', 'act4', 'epilogue', 'greenhouse', 'underhive', 'memory', 'winter'] as const) {
+      assert.ok(t.actButtons[act]?.length > 0, `Missing actButtons.${act} in ${opt.code}`);
+    }
+    for (const id of EXPANSION_CHRONICLE_IDS) {
+      assert.ok(t.chronicleEntries[id]?.title?.length > 0, `Missing chronicle ${id} title in ${opt.code}`);
+    }
+    assert.ok(t.ghPrismsLabel.length > 0);
+    assert.ok(t.uhPactBtn.length > 0);
+    assert.ok(t.uhSealBtn.length > 0);
+    assert.ok(t.memTrialsLabel.length > 0);
+    assert.ok(t.winFrostLabel.length > 0);
+    assert.ok(t.continueActVCta.length > 0);
   }
 });
 

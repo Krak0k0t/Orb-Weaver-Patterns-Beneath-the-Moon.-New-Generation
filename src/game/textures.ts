@@ -232,8 +232,20 @@ function buildNormalFromHeights(
   return configureTexture(new THREE.CanvasTexture(normC), false, anisotropy, repeatX, repeatY, clamp);
 }
 
+const scratchHeightPool = new Map<number, Float32Array>();
+
+function getScratchHeightBuffer(length: number): Float32Array {
+  let buf = scratchHeightPool.get(length);
+  if (!buf) {
+    buf = new Float32Array(length);
+    scratchHeightPool.set(length, buf);
+  }
+  return buf;
+}
+
 /**
- * Generates a tangent-space normalMap from an existing grayscale bump/height canvas.
+ * Generates a tangent-space normalMap from an existing grayscale bump/height canvas
+ * reusing a pooled scalar height buffer to prevent startup GC churn.
  */
 function buildNormalFromCanvas(
   canvas: HTMLCanvasElement | OffscreenCanvas,
@@ -248,7 +260,7 @@ function buildNormalFromCanvas(
     | CanvasRenderingContext2D
     | OffscreenCanvasRenderingContext2D;
   const img = ctx.getImageData(0, 0, size, size).data;
-  const heights = new Float32Array(size * size);
+  const heights = getScratchHeightBuffer(size * size);
   for (let i = 0; i < heights.length; i++) {
     heights[i] = img[i * 4] / 255;
   }
@@ -763,6 +775,7 @@ export function createProceduralTextures(
   const mossPatchAlpha = configureTexture(new THREE.CanvasTexture(mossAlphaC), false, anisotropy, 1, 1, true);
   const mossPatchNormal = buildNormalFromHeights(mossHeights, mossSize, 3.6, anisotropy, 1, 1, true);
   created.push(mossPatchMap, mossPatchAlpha, mossPatchNormal);
+  onProgress?.(0.5);
 
   // 5b. Fallen Autumnal / Nocturnal Leaf Cutout + Veins NormalMap
   const fLeafSize = 128;
@@ -1091,6 +1104,7 @@ export function createProceduralTextures(
   const nettleLeafNormal = buildNormalFromCanvas(leafBumpC, 2.5, anisotropy, 1, 1, true);
   const nettleLeafAlpha = configureTexture(new THREE.CanvasTexture(leafAlphaC), false, anisotropy, 1, 1, true);
   created.push(nettleLeafMap, nettleLeafNormal, nettleLeafAlpha);
+  onProgress?.(0.66);
 
   // 10. Doubly-Pinnate Feathery Woodland Fern Frond + NormalMap + Crisp Alpha
   const [fernC, flc] = createCanvas(256);
@@ -1924,6 +1938,7 @@ export function createProceduralTextures(
 
   updateMoonStitch(0.35);
   onProgress?.(1);
+  scratchHeightPool.clear();
 
   return {
     forestFloorMap,

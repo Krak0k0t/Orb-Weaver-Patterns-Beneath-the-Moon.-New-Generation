@@ -18,8 +18,10 @@ import type {
   FlySpecies,
   GameOutcome,
   GlossaryTermId,
+  GreenhouseState,
   GuardianResonanceQuestState,
   LocationZone,
+  MemoryTrialState,
   MoonBudsState,
   MothMemoryState,
   ObstacleCollider,
@@ -29,9 +31,11 @@ import type {
   SilkEchoState,
   SilkResonanceState,
   SilkStrand,
+  UnderhiveState,
   Vec3,
   WaspState,
   WeatherState,
+  WinterCanopyState,
   WovenPattern,
 } from './types';
 
@@ -85,7 +89,9 @@ export function detectLocationZone(
   realm: ActRealm = 'hollow',
 ): LocationZone {
   if (realm === 'fields') {
-    if (Math.hypot(pos.x - FIELD_DITCH_POS.x, pos.z - FIELD_DITCH_POS.z) < 4.5) {
+    const dxD = pos.x - FIELD_DITCH_POS.x;
+    const dzD = pos.z - FIELD_DITCH_POS.z;
+    if (dxD * dxD + dzD * dzD < 20.25) {
       return 'ditch';
     }
     if (pos.z < -12.0 && pos.x > -2.5 && pos.x < 9.5) {
@@ -100,16 +106,40 @@ export function detectLocationZone(
     if (pos.z < -8.0 && Math.abs(pos.x) < 6.0) {
       return 'nest_queen';
     }
-    if (Math.hypot(pos.x - 5.2, pos.z - 2.4) < 4.8) {
+    const dxW = pos.x - 5.2;
+    const dzW = pos.z - 2.4;
+    if (dxW * dxW + dzW * dzW < 23.04) {
       return 'nest_wax';
     }
     return 'nest_sentry';
   }
   if (realm === 'sky') {
-    if (Math.hypot(pos.x, pos.z + 11.5) < 5.5) {
+    const dzS = pos.z + 11.5;
+    if (pos.x * pos.x + dzS * dzS < 30.25) {
       return 'lunar_tear';
     }
     return 'sky_canopy';
+  }
+  if (realm === 'greenhouse') {
+    if (pos.z < -2.5) {
+      return 'greenhouse_glass';
+    }
+    return 'greenhouse_yard';
+  }
+  if (realm === 'underhive') {
+    if (pos.z < -8.0 && Math.abs(pos.x) < 7.5) {
+      return 'underhive_throne';
+    }
+    return 'underhive_roots';
+  }
+  if (realm === 'memory') {
+    return 'memory_sanctum';
+  }
+  if (realm === 'winter') {
+    if (pos.z < -8.5 && Math.abs(pos.x) < 7.5) {
+      return 'winter_crown';
+    }
+    return 'winter_ridge';
   }
 
   for (let i = 0; i < nettleZones.length; i++) {
@@ -159,6 +189,10 @@ export const SPECIES_BY_REALM: Record<ActRealm, readonly FlySpecies[]> = {
   thicket: ['mist_gnat', 'amber_drone', 'nimble', 'tearbearer'],
   fortress: ['wax_borer', 'amber_drone', 'tearbearer', 'mist_gnat'],
   sky: ['storm_beetle', 'moon_midge', 'wind_skipper', 'tearbearer'],
+  greenhouse: ['dew_moth', 'greenie', 'false_fly', 'tearbearer'],
+  underhive: ['wax_borer', 'amber_drone', 'mist_gnat', 'tearbearer'],
+  memory: ['dew_moth', 'moon_midge', 'nimble', 'tearbearer'],
+  winter: ['storm_beetle', 'moon_midge', 'wind_skipper', 'tearbearer'],
 };
 
 export const SILK_COST_BY_SHAPE: Record<PatternShape, number> = {
@@ -574,8 +608,13 @@ export function stepWaspAI(
     return ret('lured', timer);
   }
 
-  if (nearestDecoyPos && distance3D(waspPos, nearestDecoyPos) < 16) {
-    return ret('lured', 0);
+  if (nearestDecoyPos) {
+    const ddx = waspPos.x - nearestDecoyPos.x;
+    const ddy = waspPos.y - nearestDecoyPos.y;
+    const ddz = waspPos.z - nearestDecoyPos.z;
+    if (ddx * ddx + ddy * ddy + ddz * ddz < 256) {
+      return ret('lured', 0);
+    }
   }
 
   if (state === 'patrol') {
@@ -630,16 +669,21 @@ export function stepWaspAI(
 
   if (state === 'dive') {
     // 0.0..0.58s: high hover lock-on telegraph. 0.62s..0.95s: single impact strike check at locked aim point.
-    const strikeTarget = diveTargetPos ?? waspPos;
-    const distToStrike = distance3D(spiderPos, strikeTarget);
-    const canStrike =
+    let canStrike = false;
+    if (
       !diveHitCommitted &&
       !isHiddenInNettle &&
       !isDodging &&
       timer >= 0.62 &&
       timer <= 0.95 &&
-      distToStrike < 2.05 &&
-      distToSpider < 2.65;
+      distToSpider < 2.65
+    ) {
+      const strikeTarget = diveTargetPos ?? waspPos;
+      const sx = spiderPos.x - strikeTarget.x;
+      const sy = spiderPos.y - strikeTarget.y;
+      const sz = spiderPos.z - strikeTarget.z;
+      canStrike = sx * sx + sy * sy + sz * sz < 4.2025; // 2.05^2
+    }
 
     if (timer >= 1.2) {
       return ret('patrol', 0, false, !diveHitCommitted);
@@ -819,105 +863,168 @@ export function computeCh3CompassTarget(params: {
 }): Ch3CompassTarget | null {
   if (params.chapter !== 'ch3_great_pattern') return null;
 
-  const bearingStrands = params.strands.filter((s) => s.isBearing);
-  const countByAnchor = new Map<string, number>([
-    ['anchor_stump', 0],
-    ['anchor_left_birch', 0],
-    ['anchor_right_birch', 0],
-  ]);
-  for (const s of bearingStrands) {
-    if (countByAnchor.has(s.fromId)) {
-      countByAnchor.set(s.fromId, (countByAnchor.get(s.fromId) ?? 0) + 1);
-    }
-    if (countByAnchor.has(s.toId)) {
-      countByAnchor.set(s.toId, (countByAnchor.get(s.toId) ?? 0) + 1);
+  let bearingCount = 0;
+  let stumpCount = 0;
+  let leftBirchCount = 0;
+  let rightBirchCount = 0;
+  for (let i = 0; i < params.strands.length; i++) {
+    const s = params.strands[i];
+    if (!s.isBearing) continue;
+    bearingCount++;
+    if (s.fromId === 'anchor_stump' || s.toId === 'anchor_stump') stumpCount++;
+    if (s.fromId === 'anchor_left_birch' || s.toId === 'anchor_left_birch') leftBirchCount++;
+    if (s.fromId === 'anchor_right_birch' || s.toId === 'anchor_right_birch') rightBirchCount++;
+  }
+
+  const getAnchorLinkCount = (id: string): number =>
+    id === 'anchor_stump'
+      ? stumpCount
+      : id === 'anchor_left_birch'
+        ? leftBirchCount
+        : id === 'anchor_right_birch'
+          ? rightBirchCount
+          : 0;
+
+  const incompleteAnchorsCount =
+    Number(stumpCount === 0) +
+    Number(leftBirchCount === 0) +
+    Number(rightBirchCount === 0);
+
+  let activeNode: AnchorNode | null = null;
+  if (params.activeThreadFromId) {
+    for (let i = 0; i < params.anchors.length; i++) {
+      if (params.anchors[i].id === params.activeThreadFromId) {
+        activeNode = params.anchors[i];
+        break;
+      }
     }
   }
 
-  const incompleteAnchorsCount =
-    Number((countByAnchor.get('anchor_stump') ?? 0) === 0) +
-    Number((countByAnchor.get('anchor_left_birch') ?? 0) === 0) +
-    Number((countByAnchor.get('anchor_right_birch') ?? 0) === 0);
+  const isConnectedTo = (aId: string, bId: string): boolean => {
+    for (let i = 0; i < params.strands.length; i++) {
+      const s = params.strands[i];
+      if (!s.isBearing) continue;
+      if ((s.fromId === aId && s.toId === bId) || (s.fromId === bId && s.toId === aId)) {
+        return true;
+      }
+    }
+    return false;
+  };
 
-  const greatAnchors = params.anchors.filter(
-    (a) =>
-      a.id === 'anchor_stump' ||
-      a.id === 'anchor_left_birch' ||
-      a.id === 'anchor_right_birch',
-  );
-  const frameNodes = params.anchors.filter((a) => a.isFrameNode);
+  const distSqToSpider = (pos: Vec3): number => {
+    const dx = params.spiderPos.x - pos.x;
+    const dy = params.spiderPos.y - pos.y;
+    const dz = params.spiderPos.z - pos.z;
+    return dx * dx + dy * dy + dz * dz;
+  };
 
-  const activeNode = params.activeThreadFromId
-    ? params.anchors.find((a) => a.id === params.activeThreadFromId) ?? null
-    : null;
-
-  const isConnectedTo = (aId: string, bId: string) =>
-    bearingStrands.some(
-      (s) =>
-        (s.fromId === aId && s.toId === bId) ||
-        (s.fromId === bId && s.toId === aId),
-    );
+  const isGreatAnchorId = (id: string): boolean =>
+    id === 'anchor_stump' || id === 'anchor_left_birch' || id === 'anchor_right_birch';
 
   let chosen: AnchorNode | null = null;
   let kind: Ch3CompassTarget['targetKind'] = 'pantry';
 
-  if (bearingStrands.length < 6 && activeNode?.isGreatAnchor && frameNodes.length > 0) {
-    const candidates = frameNodes.filter((f) => !isConnectedTo(activeNode.id, f.id));
-    const pool = candidates.length > 0 ? candidates : frameNodes;
-    chosen = pool.reduce((best, cur) =>
-      distance3D(params.spiderPos, cur.position) < distance3D(params.spiderPos, best.position)
-        ? cur
-        : best,
-    );
-    kind = 'frame';
-  } else if (bearingStrands.length < 6 && activeNode?.isFrameNode && greatAnchors.length > 0) {
-    const candidates = greatAnchors.filter((g) => !isConnectedTo(g.id, activeNode.id));
-    const pool = candidates.length > 0 ? candidates : greatAnchors;
-    chosen = pool.reduce((best, cur) => {
-      const cA = countByAnchor.get(cur.id) ?? 0;
-      const cB = countByAnchor.get(best.id) ?? 0;
-      if (cA !== cB) return cA < cB ? cur : best;
-      return distance3D(params.spiderPos, cur.position) <
-        distance3D(params.spiderPos, best.position)
-        ? cur
-        : best;
-    });
-    kind =
-      chosen.id === 'anchor_stump'
-        ? 'stump'
-        : chosen.id === 'anchor_left_birch'
-          ? 'left_birch'
-          : 'right_birch';
-  } else if (bearingStrands.length < 6 && greatAnchors.length > 0) {
-    const unlinked = greatAnchors.filter((g) => (countByAnchor.get(g.id) ?? 0) === 0);
-    const needTwo = greatAnchors.filter((g) => (countByAnchor.get(g.id) ?? 0) < 2);
-    const pool =
-      unlinked.length > 0 ? unlinked : needTwo.length > 0 ? needTwo : greatAnchors;
-    chosen = pool.reduce((best, cur) =>
-      distance3D(params.spiderPos, cur.position) < distance3D(params.spiderPos, best.position)
-        ? cur
-        : best,
-    );
-    kind =
-      chosen.id === 'anchor_stump'
-        ? 'stump'
-        : chosen.id === 'anchor_left_birch'
-          ? 'left_birch'
-          : 'right_birch';
+  if (bearingCount < 6 && activeNode?.isGreatAnchor) {
+    let bestUnconnected: AnchorNode | null = null;
+    let bestUnconnectedDist = Infinity;
+    let bestAny: AnchorNode | null = null;
+    let bestAnyDist = Infinity;
+    for (let i = 0; i < params.anchors.length; i++) {
+      const a = params.anchors[i];
+      if (!a.isFrameNode) continue;
+      const d = distSqToSpider(a.position);
+      if (d < bestAnyDist) {
+        bestAnyDist = d;
+        bestAny = a;
+      }
+      if (!isConnectedTo(activeNode.id, a.id) && d < bestUnconnectedDist) {
+        bestUnconnectedDist = d;
+        bestUnconnected = a;
+      }
+    }
+    chosen = bestUnconnected ?? bestAny;
+    if (chosen) kind = 'frame';
+  } else if (bearingCount < 6 && activeNode?.isFrameNode) {
+    let bestUnconnected: AnchorNode | null = null;
+    let bestUnconnectedLinks = Infinity;
+    let bestUnconnectedDist = Infinity;
+    let bestAny: AnchorNode | null = null;
+    let bestAnyLinks = Infinity;
+    let bestAnyDist = Infinity;
+    for (let i = 0; i < params.anchors.length; i++) {
+      const a = params.anchors[i];
+      if (!isGreatAnchorId(a.id)) continue;
+      const links = getAnchorLinkCount(a.id);
+      const d = distSqToSpider(a.position);
+      if (links < bestAnyLinks || (links === bestAnyLinks && d < bestAnyDist)) {
+        bestAnyLinks = links;
+        bestAnyDist = d;
+        bestAny = a;
+      }
+      if (
+        !isConnectedTo(a.id, activeNode.id) &&
+        (links < bestUnconnectedLinks || (links === bestUnconnectedLinks && d < bestUnconnectedDist))
+      ) {
+        bestUnconnectedLinks = links;
+        bestUnconnectedDist = d;
+        bestUnconnected = a;
+      }
+    }
+    chosen = bestUnconnected ?? bestAny;
+    if (chosen) {
+      kind =
+        chosen.id === 'anchor_stump'
+          ? 'stump'
+          : chosen.id === 'anchor_left_birch'
+            ? 'left_birch'
+            : 'right_birch';
+    }
+  } else if (bearingCount < 6) {
+    let bestUnlinked: AnchorNode | null = null;
+    let bestUnlinkedDist = Infinity;
+    let bestNeedTwo: AnchorNode | null = null;
+    let bestNeedTwoDist = Infinity;
+    let bestAny: AnchorNode | null = null;
+    let bestAnyDist = Infinity;
+    for (let i = 0; i < params.anchors.length; i++) {
+      const a = params.anchors[i];
+      if (!isGreatAnchorId(a.id)) continue;
+      const links = getAnchorLinkCount(a.id);
+      const d = distSqToSpider(a.position);
+      if (d < bestAnyDist) {
+        bestAnyDist = d;
+        bestAny = a;
+      }
+      if (links === 0 && d < bestUnlinkedDist) {
+        bestUnlinkedDist = d;
+        bestUnlinked = a;
+      } else if (links < 2 && d < bestNeedTwoDist) {
+        bestNeedTwoDist = d;
+        bestNeedTwo = a;
+      }
+    }
+    chosen = bestUnlinked ?? bestNeedTwo ?? bestAny;
+    if (chosen) {
+      kind =
+        chosen.id === 'anchor_stump'
+          ? 'stump'
+          : chosen.id === 'anchor_left_birch'
+            ? 'left_birch'
+            : 'right_birch';
+    }
   }
 
-  const targetPos = chosen
-    ? chosen.position
-    : params.silk < 100
-      ? { x: 0, y: 1.5, z: -13.5 }
-      : { x: 0, y: 1.5, z: -13.5 };
+  const targetX = chosen ? chosen.position.x : 0;
+  const targetY = chosen ? chosen.position.y : 1.5;
+  const targetZ = chosen ? chosen.position.z : -13.5;
+  const targetPos: Vec3 = chosen ? chosen.position : { x: targetX, y: targetY, z: targetZ };
 
   return {
     targetId: chosen ? chosen.id : 'great_frame',
     targetKind: kind,
     bearingDeg: computeWaspRelativeBearingDeg(params.spiderPos, params.camYaw, targetPos),
     distanceM: Math.round(
-      Math.hypot(targetPos.x - params.spiderPos.x, targetPos.z - params.spiderPos.z),
+      Math.hypot(targetX - params.spiderPos.x, targetZ - params.spiderPos.z),
     ),
     incompleteAnchorsCount,
   };
@@ -1763,11 +1870,12 @@ export function projectToRadarCoords(
   const safeRange = Math.max(1, maxRange);
   let nx = localRight / safeRange;
   let nz = -localFwd / safeRange; // +fwd maps upward (-y in SVG/screen space)
-  const r = Math.hypot(nx, nz);
-  const clamped = r > 1;
+  const rSq = nx * nx + nz * nz;
+  const clamped = rSq > 1;
   if (clamped) {
-    nx /= r;
-    nz /= r;
+    const invR = 1 / Math.sqrt(rSq);
+    nx *= invR;
+    nz *= invR;
   }
   const res: RadarCoordResult = out ?? { x: 0, z: 0, clamped: false };
   res.x = Math.round(nx * 1000) / 1000;
@@ -2322,6 +2430,8 @@ export function getActForChapter(chapter: ChapterPhase): ActId {
     case 'ch5_verzil':
     case 'ch6_field_pattern':
       return 'act2';
+    case 'ch6b_greenhouse':
+      return 'greenhouse';
     case 'ch7_dark_thicket':
     case 'ch8_wasp_nest':
     case 'ch9_uspokh_confession':
@@ -2330,6 +2440,14 @@ export function getActForChapter(chapter: ChapterPhase): ActId {
     case 'ch11_storm_moon':
     case 'ch12_shadow_finale':
       return 'act4';
+    case 'ch13_hive_catacombs':
+    case 'ch14_queen_rebellion':
+      return 'underhive';
+    case 'ch15_uspokh_memory':
+      return 'memory';
+    case 'ch16_white_comet':
+    case 'ch17_winter_crown':
+      return 'winter';
     case 'epilogue':
     case 'victory':
       return 'epilogue';
@@ -2349,6 +2467,8 @@ export function getRealmForChapter(chapter: ChapterPhase): ActRealm {
     case 'ch5_verzil':
     case 'ch6_field_pattern':
       return 'fields';
+    case 'ch6b_greenhouse':
+      return 'greenhouse';
     case 'ch7_dark_thicket':
     case 'ch9_uspokh_confession':
       return 'thicket';
@@ -2358,6 +2478,14 @@ export function getRealmForChapter(chapter: ChapterPhase): ActRealm {
     case 'ch11_storm_moon':
     case 'ch12_shadow_finale':
       return 'sky';
+    case 'ch13_hive_catacombs':
+    case 'ch14_queen_rebellion':
+      return 'underhive';
+    case 'ch15_uspokh_memory':
+      return 'memory';
+    case 'ch16_white_comet':
+    case 'ch17_winter_crown':
+      return 'winter';
   }
 }
 
@@ -2371,12 +2499,23 @@ export function getUnlockedPatterns(
   snareUnlocked: boolean,
 ): PatternShape[] {
   const act = getActForChapter(chapter);
-  const hasFan = act === 'act2' || act === 'act3' || act === 'act4' || act === 'epilogue';
+  const hasFan =
+    act === 'act2' ||
+    act === 'greenhouse' ||
+    act === 'act3' ||
+    act === 'act4' ||
+    act === 'epilogue' ||
+    act === 'underhive' ||
+    act === 'memory' ||
+    act === 'winter';
   const hasSnare =
     snareUnlocked ||
     chapter === 'ch9_uspokh_confession' ||
     act === 'act4' ||
-    act === 'epilogue';
+    act === 'epilogue' ||
+    act === 'underhive' ||
+    act === 'memory' ||
+    act === 'winter';
   if (hasFan && hasSnare) return UNLOCKED_WITH_FAN_SNARE;
   if (hasFan) return UNLOCKED_WITH_FAN;
   if (hasSnare) return UNLOCKED_WITH_SNARE;
@@ -2524,11 +2663,14 @@ export function stepMowerBoss(
     yaw = Math.atan2(dx, dz);
   }
 
-  const ditchDist = Math.hypot(nx - FIELD_DITCH_POS.x, nz - FIELD_DITCH_POS.z);
-  const reachedDitch = ditchDist < 2.8 && state.mowerLureFans >= 2;
-  const distToSpider = Math.hypot(nx - spiderPos.x, nz - spiderPos.z);
+  const ditchDx = nx - FIELD_DITCH_POS.x;
+  const ditchDz = nz - FIELD_DITCH_POS.z;
+  const reachedDitch =
+    state.mowerLureFans >= 2 && ditchDx * ditchDx + ditchDz * ditchDz < 7.84;
+  const spDx = nx - spiderPos.x;
+  const spDz = nz - spiderPos.z;
   const ny = reachedDitch ? -0.75 : 0.35;
-  const scared = !reachedDitch && distToSpider < 2.6;
+  const scared = !reachedDitch && spDx * spDx + spDz * spDz < 6.76;
 
   if (out) {
     // Mutate state in-place when caller supplies pre-allocated out struct to avoid hot-loop spreads
@@ -2860,6 +3002,378 @@ export function computeCampaignChronicles(params: {
   return out;
 }
 
+// ---------------------------------------------------------------------------
+// 4 LARGE STORY EXPANSIONS (Greenhouse, Underhive, Memory Hollow, Winter Canopy)
+// ---------------------------------------------------------------------------
+
+export const GREENHOUSE_PRISM_SPOTS: readonly Vec3[] = [
+  { x: -4.8, y: 0.9, z: -4.5 },
+  { x: 4.8, y: 0.9, z: -4.5 },
+  { x: 0.0, y: 1.2, z: -12.4 },
+] as const;
+
+export const GREENHOUSE_VERZIL_CLUE_POS: Vec3 = { x: -3.2, y: 0.25, z: 2.8 };
+
+export const INITIAL_GREENHOUSE_STATE: GreenhouseState = {
+  prismsAligned: [false, false, false],
+  verzilClueFound: false,
+  falseFlyTrailTracked: false,
+  mothNotesFound: 0,
+  completed: false,
+};
+
+export function stepGreenhousePrism(
+  state: GreenhouseState,
+  index: 0 | 1 | 2,
+): { next: GreenhouseState; newlyAligned: boolean; allDone: boolean } {
+  if (state.prismsAligned[index]) {
+    const allDone = state.prismsAligned.every(Boolean);
+    return { next: state, newlyAligned: false, allDone };
+  }
+  const nextPrisms: [boolean, boolean, boolean] = [...state.prismsAligned] as [
+    boolean,
+    boolean,
+    boolean,
+  ];
+  nextPrisms[index] = true;
+  const allDone = nextPrisms.every(Boolean);
+  const completed = allDone && (state.verzilClueFound || state.falseFlyTrailTracked);
+  return {
+    next: {
+      ...state,
+      prismsAligned: nextPrisms,
+      completed: state.completed || completed,
+    },
+    newlyAligned: true,
+    allDone,
+  };
+}
+
+export const UNDERHIVE_VENT_SPOTS: readonly Vec3[] = [
+  { x: -6.2, y: 0.9, z: -1.8 },
+  { x: 6.2, y: 0.9, z: -2.2 },
+  { x: 0.0, y: 1.4, z: -6.8 },
+] as const;
+
+export const UNDERHIVE_SHRINE_POS: Vec3 = { x: -4.4, y: 0.5, z: -10.4 };
+export const UNDERHIVE_QUEEN_POS: Vec3 = { x: 0.2, y: 0.6, z: -13.6 };
+
+export const INITIAL_UNDERHIVE_STATE: UnderhiveState = {
+  ventsMuffled: [false, false, false],
+  araneaSnareCharged: false,
+  queenCalmProgress: 0,
+  rebellionPhase: 'catacombs',
+  endingChoice: 'none',
+  hiveAlert: 0,
+  completed: false,
+};
+
+export function stepUnderhiveVent(
+  state: UnderhiveState,
+  index: 0 | 1 | 2,
+): { next: UnderhiveState; newlyMuffled: boolean; allVentsMuffled: boolean } {
+  if (state.ventsMuffled[index]) {
+    const allVentsMuffled = state.ventsMuffled.every(Boolean);
+    return { next: state, newlyMuffled: false, allVentsMuffled };
+  }
+  const nextVents: [boolean, boolean, boolean] = [...state.ventsMuffled] as [
+    boolean,
+    boolean,
+    boolean,
+  ];
+  nextVents[index] = true;
+  const allVentsMuffled = nextVents.every(Boolean);
+  return {
+    next: {
+      ...state,
+      ventsMuffled: nextVents,
+      rebellionPhase: allVentsMuffled && state.rebellionPhase === 'catacombs'
+        ? 'throne'
+        : state.rebellionPhase,
+    },
+    newlyMuffled: true,
+    allVentsMuffled,
+  };
+}
+
+export function stepQueenRebellion(params: {
+  state: UnderhiveState;
+  snareCastNearQueen: boolean;
+  araneaAssisted: boolean;
+  dt: number;
+  loudMoveNearQueen: boolean;
+}): { next: UnderhiveState; justCalmed: boolean } {
+  const { state, snareCastNearQueen, araneaAssisted, dt, loudMoveNearQueen } = params;
+  if (state.rebellionPhase === 'resolved') {
+    return { next: state, justCalmed: false };
+  }
+  let calm = state.queenCalmProgress;
+  let alert = state.hiveAlert;
+  if (snareCastNearQueen) {
+    calm = Math.min(1, calm + (araneaAssisted ? 0.52 : 0.34));
+    alert = Math.max(0, alert - 0.3);
+  }
+  if (dt > 0) {
+    if (loudMoveNearQueen) {
+      alert = Math.min(1, alert + 0.28 * dt);
+    } else {
+      alert = Math.max(0, alert - 0.18 * dt);
+    }
+  }
+  const roundedCalm = Math.round(calm * 1000) / 1000;
+  const roundedAlert = Math.round(alert * 1000) / 1000;
+  const justCalmed = state.queenCalmProgress < 1 && roundedCalm >= 1;
+  return {
+    next: {
+      ...state,
+      araneaSnareCharged: state.araneaSnareCharged || araneaAssisted,
+      queenCalmProgress: roundedCalm,
+      hiveAlert: roundedAlert,
+      rebellionPhase:
+        roundedCalm >= 1 && state.rebellionPhase === 'catacombs'
+          ? 'throne'
+          : state.rebellionPhase,
+    },
+    justCalmed,
+  };
+}
+
+export function applyUnderhiveEnding(
+  state: UnderhiveState,
+  choice: 'pact' | 'seal',
+): UnderhiveState {
+  return {
+    ...state,
+    queenCalmProgress: 1,
+    rebellionPhase: 'resolved',
+    endingChoice: choice,
+    hiveAlert: 0,
+    completed: true,
+  };
+}
+
+export const MEMORY_TRIAL_SPOTS = {
+  wind: { x: -7.2, y: 0.7, z: -2.5 },
+  mirror: { x: 7.2, y: 0.7, z: -2.5 },
+  violin: { x: -5.4, y: 0.9, z: -10.8 },
+  air: { x: 5.4, y: 0.9, z: -10.8 },
+} as const;
+
+export const INITIAL_MEMORY_STATE: MemoryTrialState = {
+  vortexTrialDone: false,
+  mirrorTrialDone: false,
+  violinTrialDone: false,
+  airborneTrialDone: false,
+  dualEchoStacks: 0,
+  uspokhMemoryUnlocked: false,
+  completed: false,
+};
+
+export function stepMemoryTrial(
+  state: MemoryTrialState,
+  trial: 'vortex' | 'mirror' | 'violin' | 'airborne',
+): { next: MemoryTrialState; newlyCompletedTrial: boolean; allTrialsDone: boolean } {
+  let alreadyDone = false;
+  let next = { ...state };
+  if (trial === 'vortex') {
+    alreadyDone = state.vortexTrialDone;
+    next.vortexTrialDone = true;
+  } else if (trial === 'mirror') {
+    alreadyDone = state.mirrorTrialDone;
+    next.mirrorTrialDone = true;
+  } else if (trial === 'violin') {
+    alreadyDone = state.violinTrialDone;
+    next.violinTrialDone = true;
+  } else {
+    alreadyDone = state.airborneTrialDone;
+    next.airborneTrialDone = true;
+  }
+  const allTrialsDone =
+    next.vortexTrialDone &&
+    next.mirrorTrialDone &&
+    next.violinTrialDone &&
+    next.airborneTrialDone;
+  if (!alreadyDone) {
+    next.dualEchoStacks = Math.min(4, next.dualEchoStacks + 1);
+  }
+  if (allTrialsDone) {
+    next.uspokhMemoryUnlocked = true;
+    next.completed = true;
+  }
+  return {
+    next,
+    newlyCompletedTrial: !alreadyDone,
+    allTrialsDone,
+  };
+}
+
+export function computeDualAnchorEchoBonus(state: MemoryTrialState): {
+  echoSilkRefund: number;
+  cooldownReductionScale: number;
+} {
+  const stacks = Math.max(0, Math.min(4, state.dualEchoStacks));
+  return {
+    echoSilkRefund: stacks * 2,
+    cooldownReductionScale: Math.max(0.55, 1 - stacks * 0.1),
+  };
+}
+
+export const WINTER_BRAZIER_SPOTS: readonly Vec3[] = [
+  { x: -6.8, y: 0.4, z: -1.8 },
+  { x: 6.8, y: 0.4, z: -2.4 },
+  { x: 0.0, y: 0.5, z: -8.8 },
+] as const;
+
+export const WINTER_CROWN_STAR_SPOTS: readonly Vec3[] = [
+  { x: 0.0, y: 0.8, z: -15.6 }, // North (Sky)
+  { x: 4.8, y: 0.8, z: -12.4 }, // East (Thicket)
+  { x: 0.0, y: 0.8, z: -9.6 },  // South (Hollow)
+  { x: -4.8, y: 0.8, z: -12.4 }, // West (Fields)
+] as const;
+
+export const INITIAL_WINTER_STATE: WinterCanopyState = {
+  frostLevel: 0.12,
+  nearAmberBrazier: false,
+  braziersLit: [false, false, false],
+  crownStarsWoven: [false, false, false, false],
+  cometBeamRestored: false,
+  winterPeaceUnlocked: false,
+};
+
+export interface WinterFrostStepResult {
+  next: WinterCanopyState;
+  frostWarningTriggered: boolean;
+}
+
+export function stepWinterFrostThermal(
+  params: {
+    state: WinterCanopyState;
+    nearBrazier: boolean;
+    weather: WeatherState;
+    windStrength: number;
+    dt: number;
+  },
+  out?: WinterFrostStepResult,
+): WinterFrostStepResult {
+  const { state, nearBrazier, weather, windStrength, dt } = params;
+  if (dt <= 0) {
+    if (out) {
+      out.next = state;
+      out.frostWarningTriggered = false;
+      return out;
+    }
+    return { next: state, frostWarningTriggered: false };
+  }
+  const thawRate = state.winterPeaceUnlocked ? -0.35 : nearBrazier ? -0.38 : 0;
+  const chillRate =
+    state.winterPeaceUnlocked || nearBrazier
+      ? 0
+      : (weather === 'stormy' ? 0.085 : weather === 'gusty' ? 0.055 : 0.028) *
+        (0.75 + Math.min(1, windStrength) * 0.55);
+  const delta = (thawRate + chillRate) * dt;
+  const nextFrost = Math.max(0, Math.min(1, Math.round((state.frostLevel + delta) * 1000) / 1000));
+  const warning = state.frostLevel < 0.72 && nextFrost >= 0.72;
+
+  if (out) {
+    state.frostLevel = nextFrost;
+    state.nearAmberBrazier = nearBrazier;
+    out.next = state;
+    out.frostWarningTriggered = warning;
+    return out;
+  }
+  return {
+    next: {
+      ...state,
+      frostLevel: nextFrost,
+      nearAmberBrazier: nearBrazier,
+    },
+    frostWarningTriggered: warning,
+  };
+}
+
+export function computeFrostMoveScale(frostLevel: number): number {
+  const clamped = Math.max(0, Math.min(1, frostLevel));
+  if (clamped <= 0.35) return 1.0;
+  return Math.max(0.68, 1.0 - ((clamped - 0.35) / 0.65) * 0.32);
+}
+
+export function computeWinterSailUpdraft(params: {
+  isWinter: boolean;
+  nearUpdraft: boolean;
+  isSailGliding: boolean;
+  windStrength: number;
+  dt: number;
+}): number {
+  if (!params.isWinter || !params.nearUpdraft || !params.isSailGliding || params.dt <= 0) {
+    return 0;
+  }
+  return (4.6 + Math.min(1, params.windStrength) * 2.4) * params.dt;
+}
+
+export function stepWinterCrownStar(
+  state: WinterCanopyState,
+  index: 0 | 1 | 2 | 3,
+): { next: WinterCanopyState; newlyWoven: boolean; allCrownComplete: boolean } {
+  if (state.crownStarsWoven[index]) {
+    const allDone = state.crownStarsWoven.every(Boolean);
+    return { next: state, newlyWoven: false, allCrownComplete: allDone };
+  }
+  const nextStars: [boolean, boolean, boolean, boolean] = [
+    ...state.crownStarsWoven,
+  ] as [boolean, boolean, boolean, boolean];
+  nextStars[index] = true;
+  const allDone = nextStars.every(Boolean);
+  return {
+    next: {
+      ...state,
+      crownStarsWoven: nextStars,
+      cometBeamRestored: state.cometBeamRestored || allDone,
+      winterPeaceUnlocked: state.winterPeaceUnlocked || allDone,
+      frostLevel: allDone ? 0 : state.frostLevel,
+    },
+    newlyWoven: true,
+    allCrownComplete: allDone,
+  };
+}
+
+export const EXPANSION_CHRONICLE_IDS = [
+  'exp_greenhouse_prisms',
+  'exp_greenhouse_verzil',
+  'exp_underhive_vents',
+  'exp_underhive_rebellion',
+  'exp_memory_trials',
+  'exp_winter_comet',
+] as const;
+
+export function computeExpansionChronicles(params: {
+  greenhouseState: GreenhouseState;
+  underhiveState: UnderhiveState;
+  memoryState: MemoryTrialState;
+  winterState: WinterCanopyState;
+}): string[] {
+  const { greenhouseState, underhiveState, memoryState, winterState } = params;
+  const out: string[] = [];
+  if (greenhouseState.prismsAligned.some(Boolean) || greenhouseState.completed) {
+    out.push('exp_greenhouse_prisms');
+  }
+  if (greenhouseState.verzilClueFound || greenhouseState.falseFlyTrailTracked) {
+    out.push('exp_greenhouse_verzil');
+  }
+  if (underhiveState.ventsMuffled.some(Boolean) || underhiveState.rebellionPhase !== 'catacombs') {
+    out.push('exp_underhive_vents');
+  }
+  if (underhiveState.completed || underhiveState.endingChoice !== 'none') {
+    out.push('exp_underhive_rebellion');
+  }
+  if (memoryState.dualEchoStacks > 0 || memoryState.completed) {
+    out.push('exp_memory_trials');
+  }
+  if (winterState.braziersLit.some(Boolean) || winterState.winterPeaceUnlocked) {
+    out.push('exp_winter_comet');
+  }
+  return out;
+}
+
 export function isOverPondWater(
   x: number,
   z: number,
@@ -2945,6 +3459,8 @@ export interface SpiderBiomechanicsOutput {
   browTilt: number;
   sailFlex: number;
   parryArc: number;
+  abdomenYawLag: number;
+  abdomenRollLag: number;
 }
 
 export function computeSpiderBiomechanics(
@@ -2965,6 +3481,8 @@ export function computeSpiderBiomechanics(
     browTilt: 0,
     sailFlex: 0,
     parryArc: 0,
+    abdomenYawLag: 0,
+    abdomenRollLag: 0,
   },
 ): SpiderBiomechanicsOutput {
   const {
@@ -3073,6 +3591,10 @@ export function computeSpiderBiomechanics(
     ? Math.max(0, Math.min(1, 0.72 + Math.sin(elapsed * 16) * 0.28))
     : 0;
 
+  const lagGain = isSailGliding ? 0.11 : isSprinting ? 0.092 : 0.075;
+  out.abdomenYawLag = Math.max(-0.26, Math.min(0.26, -yawRate * lagGain));
+  out.abdomenRollLag = Math.max(-0.18, Math.min(0.18, yawRate * 0.055));
+
   return out;
 }
 
@@ -3144,19 +3666,24 @@ export function findVerzilTrampledPatternIds(params: {
   const { patterns, bootPositions, trampleRadius = 2.0, outHitIds } = params;
   const hit = outHitIds ?? [];
   hit.length = 0;
+  const trampleRadiusSq = trampleRadius * trampleRadius;
   for (let i = 0; i < patterns.length; i++) {
     const p = patterns[i];
     if (p.shape === 'fan' || p.shape === 'snare') continue;
-    // Elevated bridge webs (>= 1.05m above terrain) clear low giant boots
-    if (p.center.y - groundHeightAt(p.center.x, p.center.z, 'fields') >= 1.05) continue;
+    let nearBoot = false;
     for (let bi = 0; bi < bootPositions.length; bi++) {
       const b = bootPositions[bi];
-      const d = Math.hypot(p.center.x - b.x, p.center.z - b.z);
-      if (d < trampleRadius) {
-        hit.push(p.id);
+      const dx = p.center.x - b.x;
+      const dz = p.center.z - b.z;
+      if (dx * dx + dz * dz < trampleRadiusSq) {
+        nearBoot = true;
         break;
       }
     }
+    if (!nearBoot) continue;
+    // Elevated bridge webs (>= 1.05m above terrain) clear low giant boots
+    if (p.center.y - groundHeightAt(p.center.x, p.center.z, 'fields') >= 1.05) continue;
+    hit.push(p.id);
   }
   return hit;
 }

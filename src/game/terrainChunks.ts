@@ -27,9 +27,9 @@ interface TreePropData {
   leanX: number;
   leanZ: number;
   isBirch: boolean;
-  hue: number;
-  sat: number;
-  light: number;
+  r: number;
+  g: number;
+  b: number;
   crownBaseHue: number;
 }
 
@@ -55,12 +55,13 @@ interface GrassPropData {
   x: number;
   y: number;
   z: number;
-  scale: number;
-  syScale: number;
-  rotY: number;
-  hue: number;
-  sat: number;
-  shade: number;
+  sx: number;
+  sy: number;
+  cosRotY: number;
+  sinRotY: number;
+  r: number;
+  g: number;
+  b: number;
 }
 
 interface CachedChunkData {
@@ -118,6 +119,25 @@ const MAX_GRASS_INSTANCES = 1200;
 const _rgbTmp: [number, number, number] = [1, 1, 1];
 const _dummy = new THREE.Object3D();
 const _tint = new THREE.Color(1, 1, 1);
+const CROWN_RGB_BY_REALM: Record<ActRealm, readonly [number, number, number][]> = (() => {
+  const col = new THREE.Color();
+  const buildSet = (hue: number, sat: number, lights: readonly [number, number, number]) =>
+    lights.map((light, c) => {
+      col.setHSL(hue + c * 0.025, sat, light);
+      return [col.r, col.g, col.b] as [number, number, number];
+    });
+  return {
+    hollow: buildSet(0.35, 0.36, [0.54, 0.62, 0.7]),
+    fields: buildSet(0.35, 0.36, [0.54, 0.62, 0.7]),
+    thicket: buildSet(0.42, 0.36, [0.34, 0.4, 0.46]),
+    fortress: buildSet(0.35, 0.36, [0.54, 0.62, 0.7]),
+    sky: buildSet(0.52, 0.26, [0.38, 0.38, 0.38]),
+    greenhouse: buildSet(0.39, 0.4, [0.46, 0.56, 0.64]),
+    underhive: buildSet(0.75, 0.34, [0.36, 0.44, 0.52]),
+    memory: buildSet(0.58, 0.42, [0.42, 0.5, 0.6]),
+    winter: buildSet(0.56, 0.18, [0.76, 0.84, 0.92]),
+  };
+})();
 
 function hashChunkSeed(realmSeed: number, cx: number, cz: number): number {
   let h =
@@ -160,7 +180,7 @@ function buildDeterministicChunkData(realm: ActRealm, cx: number, cz: number): C
       const nx = hL - hR;
       const ny = 2 * eps;
       const nz = hD - hU;
-      const invLen = 1 / Math.hypot(nx, ny, nz);
+      const invLen = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz);
       const n3 = vi * 3;
       normals[n3] = nx * invLen;
       normals[n3 + 1] = ny * invLen;
@@ -226,6 +246,11 @@ function buildDeterministicChunkData(realm: ActRealm, cx: number, cz: number): C
       const leanX = (rng() - 0.5) * 0.1;
       const leanZ = (rng() - 0.5) * 0.1;
 
+      _tint.setHSL(
+        isBirch ? 0.1 : 0.08 + rng() * 0.14,
+        isBirch ? 0.06 : 0.14 + rng() * 0.08,
+        isBirch ? 0.82 + rng() * 0.14 : 0.62 + rng() * 0.18,
+      );
       trees.push({
         x: wx,
         y: gy - 0.3,
@@ -236,9 +261,9 @@ function buildDeterministicChunkData(realm: ActRealm, cx: number, cz: number): C
         leanX,
         leanZ,
         isBirch,
-        hue: isBirch ? 0.1 : 0.08 + rng() * 0.14,
-        sat: isBirch ? 0.06 : 0.14 + rng() * 0.08,
-        light: isBirch ? 0.82 + rng() * 0.14 : 0.62 + rng() * 0.18,
+        r: _tint.r,
+        g: _tint.g,
+        b: _tint.b,
         crownBaseHue: realm === 'thicket' ? 0.42 : realm === 'sky' ? 0.52 : 0.35,
       });
 
@@ -321,29 +346,44 @@ function buildDeterministicChunkData(realm: ActRealm, cx: number, cz: number): C
         const gy = terrainChunkSurfaceHeightAt(wx, wz, realm);
         if (realm === 'hollow') {
           if (gy < POND_WATER_SURFACE_Y + 0.06) continue;
-          if (Math.hypot(wx - 0.4, wz - 3.2) < 1.35) continue;
+          const dxL = wx - 0.4;
+          const dzL = wz - 3.2;
+          if (dxL * dxL + dzL * dzL < 1.8225) continue;
           if (wx > -5.1 && wx < 5.6 && wz > -1.05 && wz < 2.15) continue;
         } else if (realm === 'fields') {
-          if (Math.hypot(wx + 11.5, wz - 6.2) < 3.6) continue;
-          if (Math.hypot(wx - 3.4, wz + 17.5) < 2.8) continue;
+          const dxD = wx + 11.5;
+          const dzD = wz - 6.2;
+          if (dxD * dxD + dzD * dzD < 12.96) continue;
+          const dxM = wx - 3.4;
+          const dzM = wz + 17.5;
+          if (dxM * dxM + dzM * dzM < 7.84) continue;
         }
 
         // Dense grass near birch clearings & hollow edges
         const isBirchBias =
           realm === 'hollow' &&
-          (Math.hypot(wx + 10.8, wz + 14.2) < 14 || Math.hypot(wx - 12.4, wz + 13.2) < 14);
+          ((wx + 10.8) * (wx + 10.8) + (wz + 14.2) * (wz + 14.2) < 196 ||
+            (wx - 12.4) * (wx - 12.4) + (wz + 13.2) * (wz + 13.2) < 196);
         const s =
           (realm === 'fields' ? 0.78 : isBirchBias ? 0.68 : 0.58) + rng() * 0.44;
+        const syScale = (realm === 'fields' ? 1.15 : 0.88) + rng() * 0.34;
+        const rotY = rng() * Math.PI * 2;
+        _tint.setHSL(
+          realm === 'thicket' ? 0.36 + rng() * 0.05 : 0.3 + rng() * 0.05,
+          realm === 'thicket' ? 0.28 : 0.36,
+          realm === 'thicket' ? 0.44 + rng() * 0.2 : 0.58 + rng() * 0.26,
+        );
         grass.push({
           x: wx,
           y: gy - 0.03,
           z: wz,
-          scale: s,
-          syScale: (realm === 'fields' ? 1.15 : 0.88) + rng() * 0.34,
-          rotY: rng() * Math.PI * 2,
-          hue: realm === 'thicket' ? 0.36 + rng() * 0.05 : 0.3 + rng() * 0.05,
-          sat: realm === 'thicket' ? 0.28 : 0.36,
-          shade: realm === 'thicket' ? 0.44 + rng() * 0.2 : 0.58 + rng() * 0.26,
+          sx: s,
+          sy: s * syScale,
+          cosRotY: Math.cos(rotY),
+          sinRotY: Math.sin(rotY),
+          r: _tint.r,
+          g: _tint.g,
+          b: _tint.b,
         });
       }
     }
@@ -378,7 +418,9 @@ export class ChunkTerrainManager {
   private readonly activeChunks = new Map<string, ActiveChunkSlot>();
   private readonly chunkCache = new Map<string, CachedChunkData>();
   private readonly desiredCoordsScratch: ChunkCoordItem[] = [];
+  private readonly desiredKeysScratch: string[] = [];
   private readonly desiredKeySet = new Set<string>();
+  private readonly releaseKeysScratch: string[] = [];
 
   private readonly pineTrunksInst: THREE.InstancedMesh;
   private readonly birchTrunksInst: THREE.InstancedMesh;
@@ -624,8 +666,14 @@ export class ChunkTerrainManager {
       this.lastGrassX = Number.NaN;
       this.lastGrassZ = Number.NaN;
       this.allDesiredMounted = false;
-      for (const [key, slot] of this.activeChunks.entries()) {
-        this.releaseChunkSlot(key, slot);
+      this.releaseKeysScratch.length = 0;
+      for (const key of this.activeChunks.keys()) {
+        this.releaseKeysScratch.push(key);
+      }
+      for (let i = 0; i < this.releaseKeysScratch.length; i++) {
+        const key = this.releaseKeysScratch[i];
+        const slot = this.activeChunks.get(key);
+        if (slot) this.releaseChunkSlot(key, slot);
       }
       // On realm switch / initial load, prime immediate 3x3 neighborhood synchronously
       budget = Math.max(budget, 9);
@@ -644,22 +692,30 @@ export class ChunkTerrainManager {
         this.activeRadius,
         this.desiredCoordsScratch,
       );
+      this.desiredKeysScratch.length = coords.length;
+      for (let i = 0; i < coords.length; i++) {
+        this.desiredKeysScratch[i] = chunkCoordKey(realm, coords[i].cx, coords[i].cz);
+      }
 
       if (chunkChanged) {
         this.lastCenterCx = centerCx;
         this.lastCenterCz = centerCz;
         this.desiredKeySet.clear();
         for (let i = 0; i < coords.length; i++) {
-          this.desiredKeySet.add(chunkCoordKey(realm, coords[i].cx, coords[i].cz));
+          this.desiredKeySet.add(this.desiredKeysScratch[i]);
         }
-        let releasedAny = false;
-        for (const [key, slot] of this.activeChunks.entries()) {
+        this.releaseKeysScratch.length = 0;
+        for (const key of this.activeChunks.keys()) {
           if (!this.desiredKeySet.has(key)) {
-            this.releaseChunkSlot(key, slot);
-            releasedAny = true;
+            this.releaseKeysScratch.push(key);
           }
         }
-        if (releasedAny) {
+        if (this.releaseKeysScratch.length > 0) {
+          for (let i = 0; i < this.releaseKeysScratch.length; i++) {
+            const key = this.releaseKeysScratch[i];
+            const slot = this.activeChunks.get(key);
+            if (slot) this.releaseChunkSlot(key, slot);
+          }
           this.propsDirty = true;
           this.grassDirty = true;
         }
@@ -670,7 +726,7 @@ export class ChunkTerrainManager {
       let mountedAny = false;
       for (let i = 0; i < coords.length; i++) {
         const c = coords[i];
-        const key = chunkCoordKey(realm, c.cx, c.cz);
+        const key = this.desiredKeysScratch[i];
         if (this.activeChunks.has(key)) continue;
         if (buildsUsed >= budget) break;
         const { data, wasGenerated } = this.getOrBuildChunkData(realm, c.cx, c.cz);
@@ -746,7 +802,7 @@ export class ChunkTerrainManager {
         _dummy.rotation.set(t.leanX, t.rotY, t.leanZ);
         _dummy.scale.set(t.scale, t.sy, t.scale);
         _dummy.updateMatrix();
-        _tint.setHSL(t.hue, t.sat, t.light);
+        _tint.setRGB(t.r, t.g, t.b);
 
         if (t.isBirch) {
           if (birchIdx < MAX_BIRCH_INSTANCES) {
@@ -760,6 +816,7 @@ export class ChunkTerrainManager {
           pineIdx++;
         }
 
+        const crownPalette = CROWN_RGB_BY_REALM[realm];
         for (let c = 0; c < crownsForPerf; c++) {
           if (crownIdx >= MAX_CROWN_INSTANCES) break;
           const ang = t.rotY + c * 1.57;
@@ -774,9 +831,8 @@ export class ChunkTerrainManager {
           _dummy.scale.setScalar(cs);
           _dummy.updateMatrix();
           this.treeCrownsInst.setMatrixAt(crownIdx, _dummy.matrix);
-          const cSat = realm === 'sky' ? 0.26 : 0.36;
-          const cLight = realm === 'thicket' ? 0.34 + (c % 3) * 0.06 : realm === 'sky' ? 0.38 : 0.54 + (c % 3) * 0.08;
-          _tint.setHSL(t.crownBaseHue + (c % 3) * 0.025, cSat, cLight);
+          const rgb = crownPalette[c % 3];
+          _tint.setRGB(rgb[0], rgb[1], rgb[2]);
           this.treeCrownsInst.setColorAt(crownIdx, _tint);
           crownIdx++;
         }
@@ -837,6 +893,10 @@ export class ChunkTerrainManager {
 
   private rebuildGrassInstances(playerX: number, playerZ: number): void {
     const maxDistSq = GRASS_MAX_RADIUS * GRASS_MAX_RADIUS;
+    const matArr = this.grassInst.instanceMatrix.array as Float32Array;
+    const colArr = this.grassInst.instanceColor
+      ? (this.grassInst.instanceColor.array as Float32Array)
+      : null;
     let idx = 0;
 
     for (const slot of this.activeChunks.values()) {
@@ -856,13 +916,32 @@ export class ChunkTerrainManager {
         const dx = g.x - playerX;
         const dz = g.z - playerZ;
         if (dx * dx + dz * dz > maxDistSq) continue;
-        _dummy.position.set(g.x, g.y, g.z);
-        _dummy.rotation.set(0, g.rotY, 0);
-        _dummy.scale.set(g.scale, g.scale * g.syScale, g.scale);
-        _dummy.updateMatrix();
-        this.grassInst.setMatrixAt(idx, _dummy.matrix);
-        _tint.setHSL(g.hue, g.sat, g.shade);
-        this.grassInst.setColorAt(idx, _tint);
+        // Direct Y-axis rotation * anisotropic scale * translation write to typed array
+        const c = g.cosRotY * g.sx;
+        const s = g.sinRotY * g.sx;
+        const o = idx * 16;
+        matArr[o] = c;
+        matArr[o + 1] = 0;
+        matArr[o + 2] = -s;
+        matArr[o + 3] = 0;
+        matArr[o + 4] = 0;
+        matArr[o + 5] = g.sy;
+        matArr[o + 6] = 0;
+        matArr[o + 7] = 0;
+        matArr[o + 8] = s;
+        matArr[o + 9] = 0;
+        matArr[o + 10] = c;
+        matArr[o + 11] = 0;
+        matArr[o + 12] = g.x;
+        matArr[o + 13] = g.y;
+        matArr[o + 14] = g.z;
+        matArr[o + 15] = 1;
+        if (colArr) {
+          const c3 = idx * 3;
+          colArr[c3] = g.r;
+          colArr[c3 + 1] = g.g;
+          colArr[c3 + 2] = g.b;
+        }
         idx++;
       }
     }

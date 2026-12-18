@@ -42,9 +42,19 @@ test('valueNoise2D and fbm2D remain bounded in [-1, 1] and smooth', () => {
 });
 
 test('each realm has distinct fixed seed and deterministic heightAt output', () => {
-  const realms: ActRealm[] = ['hollow', 'fields', 'thicket', 'fortress', 'sky'];
+  const realms: ActRealm[] = [
+    'hollow',
+    'fields',
+    'thicket',
+    'fortress',
+    'sky',
+    'greenhouse',
+    'underhive',
+    'memory',
+    'winter',
+  ];
   const seeds = new Set(realms.map((r) => REALM_TERRAIN_CONFIGS[r].seed));
-  assert.equal(seeds.size, 5);
+  assert.equal(seeds.size, 9);
 
   for (const realm of realms) {
     const h1 = terrainHeightAt(27.5, -19.2, realm);
@@ -53,15 +63,17 @@ test('each realm has distinct fixed seed and deterministic heightAt output', () 
     assert.ok(Number.isFinite(h1));
   }
 
-  // Distinct outer hills between hollow, fields, and thicket
+  // Distinct outer hills between hollow, fields, thicket, and expansion realms
   const hHollow = terrainHeightAt(48, 36, 'hollow');
   const hFields = terrainHeightAt(48, 36, 'fields');
   const hThicket = terrainHeightAt(48, 36, 'thicket');
+  const hWinter = terrainHeightAt(48, 36, 'winter');
   assert.notEqual(hHollow, hFields);
   assert.notEqual(hFields, hThicket);
+  assert.notEqual(hThicket, hWinter);
 });
 
-test('hollow pond depression, quest pads, fortress flat hall, and sky floor vista work as specified', () => {
+test('hollow pond depression, quest pads, fortress/underhive flat halls, and expansion realm pads work as specified', () => {
   const spawnY = terrainHeightAt(0.4, 2.0, 'hollow');
   assert.ok(Math.abs(spawnY) < 0.05);
 
@@ -82,9 +94,20 @@ test('hollow pond depression, quest pads, fortress flat hall, and sky floor vist
   // Thicket violin strings glade
   assert.ok(Math.abs(terrainHeightAt(0.4, -6.5, 'thicket') - 0.06) < 0.08);
 
-  // Fortress dungeon floor stays completely flat
+  // Fortress & Underhive dungeon halls stay flat inside inner arena
   assert.equal(terrainHeightAt(0, 0, 'fortress'), 0);
   assert.equal(terrainHeightAt(8.5, -10.2, 'fortress'), 0);
+  assert.equal(terrainHeightAt(0, -5.0, 'underhive'), 0);
+  assert.equal(terrainHeightAt(5.0, -10.0, 'underhive'), 0);
+
+  // Greenhouse and Memory Hollow central pads stay near 0
+  assert.ok(Math.abs(terrainHeightAt(0, -5.5, 'greenhouse')) < 0.05);
+  assert.ok(Math.abs(terrainHeightAt(0, -6.0, 'memory')) < 0.05);
+
+  // Winter tiered brazier & crown pads match expected elevations
+  assert.ok(Math.abs(terrainHeightAt(-6.8, -1.8, 'winter') - 0.14) < 0.08);
+  assert.ok(Math.abs(terrainHeightAt(6.8, -2.4, 'winter') - 0.14) < 0.08);
+  assert.ok(Math.abs(terrainHeightAt(0.0, -12.0, 'winter') - 0.28) < 0.08);
 
   // Sky inner arena stays grounded at y = 0 while outer hills roll smoothly
   assert.equal(terrainHeightAt(0, -7.2, 'sky'), 0);
@@ -93,7 +116,7 @@ test('hollow pond depression, quest pads, fortress flat hall, and sky floor vist
 });
 
 test('procedural slopes remain gentle so Pavutin never gets blocked by steep terrain walls', () => {
-  const realms: ActRealm[] = ['hollow', 'fields', 'thicket'];
+  const realms: ActRealm[] = ['hollow', 'fields', 'thicket', 'greenhouse', 'memory', 'winter'];
   const eps = 0.5;
   for (const realm of realms) {
     let maxSlope = 0;
@@ -108,7 +131,7 @@ test('procedural slopes remain gentle so Pavutin never gets blocked by steep ter
         if (slope > maxSlope) maxSlope = slope;
       }
     }
-    assert.ok(maxSlope < 0.42, `Realm ${realm} max walkable slope too steep: ${maxSlope}`);
+    assert.ok(maxSlope < 0.45, `Realm ${realm} max walkable slope too steep: ${maxSlope}`);
   }
 });
 

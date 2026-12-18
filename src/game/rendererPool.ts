@@ -499,17 +499,19 @@ function createSharedThreeContext(
     Object.values(webMaterials.shapeDewByType).forEach((m) => {
       warmupGroup.add(new THREE.InstancedMesh(sharedWebDewGeo, m, 1));
     });
-    // Pooled fly species carapace/band/blur + eye/wing shaders
+    // Pooled fly species carapace/band/blur + eye/wing/bristle shaders
     Object.values(flyPool.carapaceBySpecies).forEach((m) => {
-      warmupGroup.add(new THREE.Mesh(flyPool.unitSphereGeo, m));
+      warmupGroup.add(new THREE.Mesh(flyPool.thoraxGeo, m));
     });
     Object.values(flyPool.bandBySpecies).forEach((m) => {
-      warmupGroup.add(new THREE.Mesh(flyPool.unitSphericalTorusGeo, m));
+      warmupGroup.add(new THREE.Mesh(flyPool.abdSegGeo, m));
     });
     Object.values(flyPool.blurBySpecies).forEach((m) => {
       warmupGroup.add(new THREE.Mesh(flyPool.blurGeo, m));
     });
-    [flyPool.eyeMat, flyPool.wingMat, flyPool.haltereMat, flyPool.darkLegMat, flyPool.tearOrbMat, flyPool.silkWrapMat, flyPool.shadowDiscMat].forEach((m) => {
+    warmupGroup.add(new THREE.Mesh(flyPool.eyeGeo, flyPool.eyeMat));
+    warmupGroup.add(new THREE.InstancedMesh(flyPool.bristleGeo, flyPool.darkLegMat, 1));
+    [flyPool.wingMat, flyPool.haltereMat, flyPool.darkLegMat, flyPool.tearOrbMat, flyPool.silkWrapMat, flyPool.shadowDiscMat].forEach((m) => {
       warmupGroup.add(new THREE.Mesh(flyPool.unitSphereGeo, m));
     });
     scene.add(warmupGroup);

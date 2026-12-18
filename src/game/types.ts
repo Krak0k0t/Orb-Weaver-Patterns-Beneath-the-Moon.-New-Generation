@@ -2,9 +2,27 @@ export type GameScreenState = 'title' | 'playing' | 'paused' | 'gameover';
 
 export type GameOutcome = 'victory' | 'retreat' | null;
 
-export type ActId = 'act1' | 'act2' | 'act3' | 'act4' | 'epilogue';
+export type ActId =
+  | 'act1'
+  | 'act2'
+  | 'act3'
+  | 'act4'
+  | 'epilogue'
+  | 'greenhouse'
+  | 'underhive'
+  | 'memory'
+  | 'winter';
 
-export type ActRealm = 'hollow' | 'fields' | 'thicket' | 'fortress' | 'sky';
+export type ActRealm =
+  | 'hollow'
+  | 'fields'
+  | 'thicket'
+  | 'fortress'
+  | 'sky'
+  | 'greenhouse'
+  | 'underhive'
+  | 'memory'
+  | 'winter';
 
 export type ChapterPhase =
   | 'prologue'
@@ -14,12 +32,18 @@ export type ChapterPhase =
   | 'ch4_winds'
   | 'ch5_verzil'
   | 'ch6_field_pattern'
+  | 'ch6b_greenhouse'
   | 'ch7_dark_thicket'
   | 'ch8_wasp_nest'
   | 'ch9_uspokh_confession'
   | 'ch10_sky_flight'
   | 'ch11_storm_moon'
   | 'ch12_shadow_finale'
+  | 'ch13_hive_catacombs'
+  | 'ch14_queen_rebellion'
+  | 'ch15_uspokh_memory'
+  | 'ch16_white_comet'
+  | 'ch17_winter_crown'
   | 'epilogue'
   | 'victory';
 
@@ -71,7 +95,14 @@ export type LocationZone =
   | 'nest_wax'
   | 'nest_queen'
   | 'sky_canopy'
-  | 'lunar_tear';
+  | 'lunar_tear'
+  | 'greenhouse_yard'
+  | 'greenhouse_glass'
+  | 'underhive_roots'
+  | 'underhive_throne'
+  | 'memory_sanctum'
+  | 'winter_ridge'
+  | 'winter_crown';
 
 export type LanguageCode =
   | 'en'
@@ -170,7 +201,14 @@ export interface AnchorNode {
     | 'nest_wax'
     | 'nest_queen'
     | 'sky_canopy'
-    | 'lunar_tear';
+    | 'lunar_tear'
+    | 'greenhouse_yard'
+    | 'greenhouse_glass'
+    | 'underhive_roots'
+    | 'underhive_throne'
+    | 'memory_sanctum'
+    | 'winter_ridge'
+    | 'winter_crown';
   realm?: ActRealm;
   isGreatAnchor?: boolean;
   isFrameNode?: boolean;
@@ -307,7 +345,41 @@ export type WhisperId =
   | 'moth_quest_complete'
   | 'guardian_resonance_progress'
   | 'guardian_resonance_complete'
-  | 'verzil_trample_web';
+  | 'verzil_trample_web'
+  | 'gh_enter'
+  | 'gh_prism_aligned'
+  | 'gh_prism_lit'
+  | 'gh_all_prisms'
+  | 'gh_verzil_clue'
+  | 'gh_false_fly_trail'
+  | 'gh_complete'
+  | 'uh_enter'
+  | 'uh_vent_muffled'
+  | 'uh_throne_enter'
+  | 'uh_aranea_snare'
+  | 'uh_snare_progress'
+  | 'uh_queen_calmed'
+  | 'uh_ending_pact'
+  | 'uh_ending_seal'
+  | 'mem_enter'
+  | 'mem_trial_wind'
+  | 'mem_trial_mirror'
+  | 'mem_trial_violin'
+  | 'mem_trial_air'
+  | 'mem_wind_done'
+  | 'mem_mirror_done'
+  | 'mem_violin_done'
+  | 'mem_air_done'
+  | 'mem_all_done'
+  | 'mem_complete'
+  | 'win_enter'
+  | 'win_brazier_warm'
+  | 'win_frost_warning'
+  | 'win_updraft_soar'
+  | 'win_crown_ready'
+  | 'win_crown_star'
+  | 'win_comet_peace'
+  | 'win_complete';
 
 export interface WhisperParams {
   count?: number;
@@ -433,6 +505,43 @@ export interface Act4SkyState {
   moonCaughtThread: boolean;
   epilogueFlyLanded: boolean;
   postCreditsActive: boolean;
+}
+
+export interface GreenhouseState {
+  prismsAligned: [boolean, boolean, boolean];
+  verzilClueFound: boolean;
+  falseFlyTrailTracked: boolean;
+  mothNotesFound: number;
+  completed: boolean;
+}
+
+export interface UnderhiveState {
+  ventsMuffled: [boolean, boolean, boolean];
+  araneaSnareCharged: boolean;
+  queenCalmProgress: number; // 0..1
+  rebellionPhase: 'catacombs' | 'throne' | 'resolved';
+  endingChoice: 'none' | 'pact' | 'seal';
+  hiveAlert: number; // 0..1
+  completed: boolean;
+}
+
+export interface MemoryTrialState {
+  vortexTrialDone: boolean;
+  mirrorTrialDone: boolean;
+  violinTrialDone: boolean;
+  airborneTrialDone: boolean;
+  dualEchoStacks: number;
+  uspokhMemoryUnlocked: boolean;
+  completed: boolean;
+}
+
+export interface WinterCanopyState {
+  frostLevel: number; // 0..1
+  nearAmberBrazier: boolean;
+  braziersLit: [boolean, boolean, boolean];
+  crownStarsWoven: [boolean, boolean, boolean, boolean];
+  cometBeamRestored: boolean;
+  winterPeaceUnlocked: boolean;
 }
 
 export interface RadarBlip {
@@ -564,6 +673,10 @@ export interface SuspendedBattleState {
   act2State: Act2FieldState;
   act3State: Act3NestState;
   act4State: Act4SkyState;
+  greenhouseState?: GreenhouseState;
+  underhiveState?: UnderhiveState;
+  memoryState?: MemoryTrialState;
+  winterState?: WinterCanopyState;
   elapsedSeconds: number;
   prologueShattered: boolean;
   tearbearerSpawned: boolean;
@@ -643,6 +756,10 @@ export interface HudSnapshot {
   act2State: Act2FieldState;
   act3State: Act3NestState;
   act4State: Act4SkyState;
+  greenhouseState: GreenhouseState;
+  underhiveState: UnderhiveState;
+  memoryState: MemoryTrialState;
+  winterState: WinterCanopyState;
   unlockedLoreIds: string[];
   greatStrandsDone: number;
   greatStrandsTotal: number;

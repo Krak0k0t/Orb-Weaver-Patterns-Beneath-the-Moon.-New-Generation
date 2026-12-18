@@ -9,7 +9,17 @@ import {
   playUiSilkClick,
 } from '../game/uiAudio';
 
-const ACT_IDS: ActId[] = ['act1', 'act2', 'act3', 'act4', 'epilogue'];
+const ACT_IDS: ActId[] = [
+  'act1',
+  'act2',
+  'act3',
+  'act4',
+  'epilogue',
+  'greenhouse',
+  'underhive',
+  'memory',
+  'winter',
+];
 
 interface TitleOverlayProps {
   settings: UserSettings;
@@ -331,7 +341,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = React.memo(({
           )}
 
           {/* Direct Chapter / Act Selector Strip */}
-          <div className="mt-3 [@media(max-height:540px)]:mt-1.5 flex flex-wrap items-center gap-1.5">
+          <div className="mt-2.5 [@media(max-height:540px)]:mt-1 flex max-w-full flex-wrap items-center gap-1 sm:gap-1.5">
             <span className="text-[10px] tracking-[0.14em] text-[#9bb8dc] uppercase mr-1 hud-text-stroke">
               {t.actSelectorLabel}:
             </span>
@@ -355,7 +365,7 @@ export const TitleOverlay: React.FC<TitleOverlayProps> = React.memo(({
                   }
                   onStartAct(actId);
                 }}
-                className="btn-jelly rounded-lg border border-[#89ceff]/28 bg-[#121632]/74 px-2.5 py-1 text-[11px] font-medium text-[#dce6f5] hover:border-[#89ceff]/68 hover:bg-[#1b284d]/86 hover:text-[#eef4ff] whitespace-nowrap shrink-0"
+                className="btn-jelly rounded-lg border border-[#89ceff]/28 bg-[#121632]/74 px-2 py-0.5 sm:px-2.5 sm:py-1 text-[10px] sm:text-[11px] font-medium text-[#dce6f5] hover:border-[#89ceff]/68 hover:bg-[#1b284d]/86 hover:text-[#eef4ff] whitespace-nowrap shrink-0"
               >
                 {t.actButtons[actId]}
               </button>

@@ -8,6 +8,7 @@ import {
 import {
   ALL_FLY_SPECIES,
   CAMPAIGN_CHRONICLE_IDS,
+  EXPANSION_CHRONICLE_IDS,
   GLOSSARY_TERM_IDS,
   LORE_ENTRY_IDS,
 } from '../game/rules';
@@ -38,6 +39,7 @@ interface MobileHUDProps {
   onEcho: () => void;
   onReleaseWasp?: () => void;
   onRepairSail?: () => void;
+  onChooseUnderhiveEnding?: (choice: 'pact' | 'seal') => void;
   onToggleMute: () => void;
   onPause: () => void;
   onOpenSettings: () => void;
@@ -109,6 +111,7 @@ export const MobileHUD: React.FC<MobileHUDProps> = React.memo(({
   onEcho,
   onReleaseWasp,
   onRepairSail,
+  onChooseUnderhiveEnding,
   onToggleMute,
   onPause,
   onOpenSettings,
@@ -640,6 +643,88 @@ export const MobileHUD: React.FC<MobileHUDProps> = React.memo(({
               </button>
             )}
           </div>
+
+          {(hud.actId === 'greenhouse' ||
+            hud.actId === 'underhive' ||
+            hud.actId === 'memory' ||
+            hud.actId === 'winter') && (
+            <div className="pointer-events-auto flex flex-wrap items-center gap-1 rounded-lg border border-[#89ceff]/25 bg-[#090c1c]/82 px-2 py-0.5 text-[10px]">
+              {hud.actId === 'greenhouse' && (
+                <>
+                  <span className="font-mono-num text-[#89f0ff]">
+                    {t.ghPrismsLabel}: {hud.greenhouseState.prismsAligned.filter(Boolean).length}/3
+                  </span>
+                  {hud.greenhouseState.verzilClueFound && (
+                    <span className="text-[#ffe3a0]">{t.ghClueFoundTag}</span>
+                  )}
+                </>
+              )}
+              {hud.actId === 'underhive' && (
+                <>
+                  <span className="font-mono-num text-[#9ee0ff]">
+                    {t.uhVentsLabel}: {hud.underhiveState.ventsMuffled.filter(Boolean).length}/3
+                  </span>
+                  <span className="font-mono-num text-[#f5b48a]">
+                    {Math.round(hud.underhiveState.queenCalmProgress * 100)}%
+                  </span>
+                  {hud.underhiveState.queenCalmProgress >= 1 &&
+                    !hud.underhiveState.completed &&
+                    onChooseUnderhiveEnding && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          data-testid="uh-choice-pact"
+                          onClick={(e) => {
+                            e.currentTarget.blur();
+                            playUiSilkClick();
+                            onChooseUnderhiveEnding('pact');
+                          }}
+                          className="rounded border border-[#6cc997]/75 bg-[#123328]/92 px-1.5 py-0.5 font-semibold text-[#b8ffe2]"
+                        >
+                          {t.uhPactBtn}
+                        </button>
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          data-testid="uh-choice-seal"
+                          onClick={(e) => {
+                            e.currentTarget.blur();
+                            playUiSilkClick();
+                            onChooseUnderhiveEnding('seal');
+                          }}
+                          className="rounded border border-[#89ceff]/70 bg-[#142240]/92 px-1.5 py-0.5 font-semibold text-[#dcebff]"
+                        >
+                          {t.uhSealBtn}
+                        </button>
+                      </div>
+                    )}
+                </>
+              )}
+              {hud.actId === 'memory' && (
+                <span className="font-mono-num text-[#9effdb]">
+                  {t.memTrialsLabel}: {hud.memoryState.dualEchoStacks}/4
+                </span>
+              )}
+              {hud.actId === 'winter' && (
+                <>
+                  <span
+                    className={`font-mono-num ${
+                      hud.winterState.frostLevel >= 0.72 ? 'text-[#ffaec4]' : 'text-[#9ce3ff]'
+                    }`}
+                  >
+                    {t.winFrostLabel}: {Math.round(hud.winterState.frostLevel * 100)}%
+                  </span>
+                  <span className="font-mono-num text-[#ffd990]">
+                    {t.winBraziersLabel}: {hud.winterState.braziersLit.filter(Boolean).length}/3
+                  </span>
+                  <span className="font-mono-num text-[#b8f0ff]">
+                    {t.winCrownStarsLabel}: {hud.winterState.crownStarsWoven.filter(Boolean).length}/4
+                  </span>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         {/* TOP-RIGHT: Icon-Only Menu & Utility Controls (NO [Tab] 1/6 clutter) */}
@@ -1028,6 +1113,34 @@ export const MobileHUD: React.FC<MobileHUDProps> = React.memo(({
                   className={`rounded-xl border p-2.5 text-xs ${
                     unlocked
                       ? 'border-[#e8b85b]/28 bg-[#161228]/75'
+                      : 'border-[#89ceff]/10 bg-[#0d0c1d]/50 opacity-60'
+                  }`}
+                >
+                  <div className="font-semibold text-[#eef4ff]">
+                    {unlocked ? entry.title : '•••'}
+                  </div>
+                  <p className="mt-0.5 leading-relaxed text-[#a8bedb]">
+                    {unlocked ? entry.body : t.loreLockedHint}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="mt-3 space-y-2" data-testid="mobile-expansion-chronicles">
+            <div className="text-[10px] tracking-[0.14em] text-[#70f2d2] uppercase">
+              {t.expansionChroniclesTitle}
+            </div>
+            {EXPANSION_CHRONICLE_IDS.map((cid) => {
+              const unlocked = unlockedLoreSet.has(cid);
+              const entry = t.chronicleEntries[cid];
+              if (!entry) return null;
+              return (
+                <div
+                  key={cid}
+                  className={`rounded-xl border p-2.5 text-xs ${
+                    unlocked
+                      ? 'border-[#70f2d2]/28 bg-[#101c28]/78'
                       : 'border-[#89ceff]/10 bg-[#0d0c1d]/50 opacity-60'
                   }`}
                 >

@@ -3,6 +3,7 @@ import { getTranslations, isRtlLanguage } from '../game/i18n';
 import {
   ALL_FLY_SPECIES,
   CAMPAIGN_CHRONICLE_IDS,
+  EXPANSION_CHRONICLE_IDS,
   GLOSSARY_TERM_IDS,
   LORE_ENTRY_IDS,
   shouldConfirmDestructiveMenuAction,
@@ -26,6 +27,7 @@ interface StatusModalProps {
   onPrevTrack: () => void;
   onNextTrack: () => void;
   onToggleMusic: () => void;
+  onContinueUnderhive?: () => void;
 }
 
 export const StatusModal: React.FC<StatusModalProps> = React.memo(({
@@ -39,6 +41,7 @@ export const StatusModal: React.FC<StatusModalProps> = React.memo(({
   onPrevTrack,
   onNextTrack,
   onToggleMusic,
+  onContinueUnderhive,
 }) => {
   const [activeTab, setActiveTab] = useState<'overview' | 'journal'>('overview');
   const [confirmRestart, setConfirmRestart] = useState(false);
@@ -225,6 +228,20 @@ export const StatusModal: React.FC<StatusModalProps> = React.memo(({
                 <div className="mt-0.5 text-xs font-semibold text-[#89ceff]">
                   {t.postCreditsSub}
                 </div>
+                {onContinueUnderhive && (
+                  <button
+                    type="button"
+                    data-testid="post-credits-act5-btn"
+                    onMouseEnter={() => playUiLeafHover()}
+                    onClick={() => {
+                      playUiSilkClick();
+                      onContinueUnderhive();
+                    }}
+                    className="btn-jelly mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-[#e8b85b]/65 bg-[#362417] px-3.5 py-1.5 text-xs font-semibold text-[#ffe8ba] hover:border-[#ffe3a0] hover:bg-[#4b311e]"
+                  >
+                    ✦ {t.continueActVCta}
+                  </button>
+                )}
               </div>
             )}
 
@@ -524,6 +541,40 @@ export const StatusModal: React.FC<StatusModalProps> = React.memo(({
                 })}
               </div>
             </div>
+
+            {/* Chronicles of Expansion Realms */}
+            <div
+              className="rounded-xl border border-[#70f2d2]/22 bg-[#12102a] p-3.5"
+              data-testid="status-expansion-chronicles"
+            >
+              <div className="text-[11px] tracking-[0.12em] text-[#70f2d2] uppercase">
+                {t.expansionChroniclesTitle}
+              </div>
+              <div className="mt-2.5 space-y-2.5">
+                {EXPANSION_CHRONICLE_IDS.map((cid) => {
+                  const unlocked = unlockedLoreSet.has(cid);
+                  const entry = t.chronicleEntries[cid];
+                  if (!entry) return null;
+                  return (
+                    <div
+                      key={cid}
+                      className={`rounded-xl border p-2.5 ${
+                        unlocked
+                          ? 'border-[#70f2d2]/25 bg-[#0b0a1b]'
+                          : 'border-[#89ceff]/10 bg-[#090817] opacity-60'
+                      }`}
+                    >
+                      <div className="text-xs font-semibold text-[#eef4ff]">
+                        {unlocked ? entry.title : '•••'}
+                      </div>
+                      <p className="mt-1 text-xs leading-relaxed text-[#9db3d1]">
+                        {unlocked ? entry.body : t.loreLockedHint}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         )}
 
@@ -658,6 +709,7 @@ export const StatusModal: React.FC<StatusModalProps> = React.memo(({
     prev.onToggleFullscreen === next.onToggleFullscreen &&
     prev.onPrevTrack === next.onPrevTrack &&
     prev.onNextTrack === next.onNextTrack &&
-    prev.onToggleMusic === next.onToggleMusic
+    prev.onToggleMusic === next.onToggleMusic &&
+    prev.onContinueUnderhive === next.onContinueUnderhive
   );
 });

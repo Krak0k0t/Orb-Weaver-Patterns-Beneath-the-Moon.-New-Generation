@@ -17,10 +17,14 @@ import {
   INITIAL_ARCHIVE_QUEST,
   INITIAL_DEW_QUEST,
   INITIAL_ECHO_QUEST,
+  INITIAL_GREENHOUSE_STATE,
   INITIAL_GUARDIAN_QUEST,
+  INITIAL_MEMORY_STATE,
   INITIAL_MOON_BUDS_STATE,
   INITIAL_MOTH_MEMORY,
   INITIAL_ROOT_CACHE_QUEST,
+  INITIAL_UNDERHIVE_STATE,
+  INITIAL_WINTER_STATE,
   SILK_ECHO_BASE_COST,
 } from './game/rules';
 import { SOUNDTRACK_TRACKS } from './game/soundtrack';
@@ -94,6 +98,20 @@ function buildInitialHud(settings: UserSettings): HudSnapshot {
     act2State: { ...INITIAL_ACT2_STATE },
     act3State: { ...INITIAL_ACT3_STATE },
     act4State: { ...INITIAL_ACT4_STATE },
+    greenhouseState: {
+      ...INITIAL_GREENHOUSE_STATE,
+      prismsAligned: [...INITIAL_GREENHOUSE_STATE.prismsAligned],
+    },
+    underhiveState: {
+      ...INITIAL_UNDERHIVE_STATE,
+      ventsMuffled: [...INITIAL_UNDERHIVE_STATE.ventsMuffled],
+    },
+    memoryState: { ...INITIAL_MEMORY_STATE },
+    winterState: {
+      ...INITIAL_WINTER_STATE,
+      braziersLit: [...INITIAL_WINTER_STATE.braziersLit],
+      crownStarsWoven: [...INITIAL_WINTER_STATE.crownStarsWoven],
+    },
     unlockedLoreIds: ['shadow_stitch'],
     greatStrandsDone: 0,
     greatStrandsTotal: 6,
@@ -336,6 +354,12 @@ export default function App() {
   const handleRepairSail = useCallback(() => {
     engineRef.current?.repairSailMidAir();
   }, []);
+  const handleChooseUnderhiveEnding = useCallback((choice: 'pact' | 'seal') => {
+    engineRef.current?.chooseUnderhiveEnding(choice);
+  }, []);
+  const handleContinueUnderhive = useCallback(() => {
+    engineRef.current?.startAct('underhive');
+  }, []);
 
   return (
     <main
@@ -458,6 +482,7 @@ export default function App() {
               onEcho={handleTouchEcho}
               onReleaseWasp={handleReleaseWasp}
               onRepairSail={handleRepairSail}
+              onChooseUnderhiveEnding={handleChooseUnderhiveEnding}
             />
           )}
 
@@ -473,6 +498,7 @@ export default function App() {
               onPrevTrack={handlePrevTrack}
               onNextTrack={handleNextTrack}
               onToggleMusic={handleToggleMusic}
+              onContinueUnderhive={handleContinueUnderhive}
             />
           )}
 

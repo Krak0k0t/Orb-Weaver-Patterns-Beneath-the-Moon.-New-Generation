@@ -42,6 +42,7 @@ export class SilkClothSim {
   private readonly prev: Float32Array;
   private readonly rest: Float32Array;
   private readonly pinned: Uint8Array;
+  private readonly freeWeight: Float32Array;
   private readonly constraintCount: number;
   private readonly cA: Int32Array;
   private readonly cB: Int32Array;
@@ -67,6 +68,7 @@ export class SilkClothSim {
     this.prev = new Float32Array(this.count * 3);
     this.rest = new Float32Array(this.count * 3);
     this.pinned = new Uint8Array(this.count);
+    this.freeWeight = new Float32Array(this.count);
 
     this.damping = config.damping ?? 0.945;
     this.gravityY = config.gravityY ?? -2.4;
@@ -79,6 +81,7 @@ export class SilkClothSim {
     const rows = config.segY + 1;
     const expected = cols * rows;
     const pinBottom = config.pinMode === 'bottom_edge';
+    const invRows = rows > 1 ? 1 / (rows - 1) : 1;
 
     for (let i = 0; i < this.count; i++) {
       const x = attr.getX(i);
@@ -100,8 +103,13 @@ export class SilkClothSim {
         this.pinned[i] = pinBottom
           ? (row >= rows - 2 ? 1 : 0)
           : (row === 0 ? 1 : 0);
+        const freeT = pinBottom
+          ? Math.max(0, 1 - row * invRows)
+          : row * invRows;
+        this.freeWeight[i] = 0.45 + freeT * 0.75;
       } else {
         this.pinned[i] = pinBottom ? (y <= 0.1 ? 1 : 0) : (y >= 0.05 ? 1 : 0);
+        this.freeWeight[i] = 1.0;
       }
     }
 
@@ -187,7 +195,17 @@ export class SilkClothSim {
     const prev = this.prev;
     const rest = this.rest;
     const pinned = this.pinned;
+    const freeWeight = this.freeWeight;
     const count = this.count;
+    const baseTimePhase = elapsed * 5.8;
+    const gustAmp = 0.65 + windStrength * 2.4;
+    const flutterAmp = 0.42 + forwardSpeed * 0.35 + windStrength * 1.5;
+    const liftFlutterAmp = 0.28 + windStrength * 0.9;
+    const windForceX = windCos * windStrength * 1.65;
+    const windForceZ = windSin * windStrength * 1.15;
+    const restoreK18 = this.restoreStiffness * 18;
+    const restoreK14 = this.restoreStiffness * 14;
+    const damp = this.damping;
 
     for (let i = 0; i < count; i++) {
       const i3 = i * 3;
@@ -204,32 +222,37 @@ export class SilkClothSim {
       const cx = cur[i3];
       const cy = cur[i3 + 1];
       const cz = cur[i3 + 2];
-      const vx = (cx - prev[i3]) * this.damping;
-      const vy = (cy - prev[i3 + 1]) * this.damping;
-      const vz = (cz - prev[i3 + 2]) * this.damping;
+      const vx = (cx - prev[i3]) * damp;
+      const vy = (cy - prev[i3 + 1]) * damp;
+      const vz = (cz - prev[i3 + 2]) * damp;
 
       prev[i3] = cx;
       prev[i3 + 1] = cy;
       prev[i3 + 2] = cz;
 
-      const phase = elapsed * 5.8 + i * 0.65 + cx * 4.2 + cy * 3.1;
-      const gustWave = Math.sin(phase) * (0.65 + windStrength * 2.4);
-      const flutterZ = Math.cos(phase * 1.37) * (0.42 + forwardSpeed * 0.35 + windStrength * 1.5);
+      const phase = baseTimePhase + i * 0.65 + cx * 4.2 + cy * 3.1;
+      const sinP = Math.sin(phase);
+      const cosP = Math.cos(phase);
+      const sin2P = 2 * sinP * cosP;
+      const fw = freeWeight[i];
+
+      const gustWave = sinP * gustAmp * fw;
+      const flutterZ = (cosP * 0.72 + sin2P * 0.28) * flutterAmp * fw;
 
       const ax =
-        lateralInertiaX +
-        windCos * windStrength * 1.65 +
+        lateralInertiaX * fw +
+        windForceX +
         gustWave * 0.45 +
-        (rest[i3] - cx) * this.restoreStiffness * 18;
+        (rest[i3] - cx) * restoreK18;
       const ay =
         verticalLiftY +
-        Math.sin(phase * 0.85) * (0.28 + windStrength * 0.9) +
-        (rest[i3 + 1] - cy) * this.restoreStiffness * 14;
+        (sinP * 0.7 + sin2P * 0.3) * liftFlutterAmp * fw +
+        (rest[i3 + 1] - cy) * restoreK14;
       const az =
-        dragZ +
-        windSin * windStrength * 1.15 +
+        dragZ * fw +
+        windForceZ +
         flutterZ +
-        (rest[i3 + 2] - cz) * this.restoreStiffness * 18;
+        (rest[i3 + 2] - cz) * restoreK18;
 
       cur[i3] = cx + vx + ax * dtSq;
       cur[i3 + 1] = cy + vy + ay * dtSq;

@@ -130,3 +130,140 @@
   3. **Плавный зум колёсиком мыши:** добавлена функция `computeWheelZoomDistance()` в `[1.25, 11.5]` с перехватом событий `wheel` мимо прокручиваемых модальных окон/журнала, снижена плоскость отсечения камеры (`near = 0.07`) и добавлена адаптивная фокусировка на теле Паутина при макро-приближении (`dist < 3.4`), не меняющая классическую дистанцию боя/исследования.
   4. **Документация для другого ИИ:** создано подробное русскоязычное руководство и готовый мета-промпт `/SPIDER_MODEL_GUIDE.md` для процедурного моделирования паука на Three.js.
 - **Проверка инвариантов:** Аудио-движок, коллайдеры, хитбоксы и сюжетная логика не нарушены. Пройдены `tsx --test` (60/60), `tsc --noEmit` (`lint_applet`), `compile_applet`, а также визуальная проверка в Chromium через `playwright-cli` (`verify_pass18_act4.png`, `verify_pass18_pavutin_zoom_v2.png` при `camDist = 1.26`, `verify_guide_off.png`, ошибок в консоли 0).
+
+---
+
+## Цикл 2 (`Super [0.1.17]` + `3D.txt`)
+
+### [Цикл 2 | Волна 1 | Проход 1/18 | Инструкция: Super.txt]
+- **Измененные файлы:** `src/game/textures.ts`
+- **Суть правок и ожидаемый эффект:** Оптимизирована загрузка и генерация процедурных карт нормалей: добавлен переиспользуемый пул буферов `scratchHeightPool` (`getScratchHeightBuffer`) в `buildNormalFromCanvas()` с очисткой в конце `createProceduralTextures()`, что устраняет повторные аллокации крупных `Float32Array` на старте; также добавлены промежуточные отметки прогресса загрузки (`0.5` и `0.66`) для плавного безрывкового заполнения шкалы загрузки.
+- **Проверка инвариантов:** Все текстуры, материалы, шейдеры, модели, геймплей и аудио полностью сохранены. Пройдены `tsx --test` (60/60), `tsc --noEmit` (`lint_applet`) и `compile_applet`.
+
+### [Цикл 2 | Волна 1 | Проход 2/18 | Инструкция: Super.txt]
+- **Измененные файлы:** `src/game/terrain.ts`, `src/game/terrainChunks.ts`
+- **Суть правок и ожидаемый эффект:** Оптимизирована генерация и инстансирование процедурных чанков:
+  1. В `terrain.ts` предвычислены таблицы `PREPARED_FLATTEN_PADS_BY_REALM` (`flatRadiusSq`, `blendRadiusSq`, `invBlendSpan`), что убирает `Math.sqrt` внутри плоских зон квестов и позволяет полностью пропускать вычисления `fbm2D` и `valueNoise2D` на плоских площадках (включая залы Крепости и Небесного Полога).
+  2. В `terrainChunks.ts` RGB-цвета деревьев/травы и `cosRotY`/`sinRotY` травы предвычисляются один раз при генерации чанка вместо тысяч конверсий `Color.setHSL()` и `Euler -> Quaternion` в `rebuildGrassInstances()` и `rebuildActivePropInstances()`, а матрица травы записывается напрямую в `Matrix4.elements`.
+- **Проверка инвариантов:** Форма рельефа, коллайдеры, цвета биомов, стриминг чанков и аудио не затронуты. Пройдены `tsx --test` (60/60), `tsc --noEmit` (`lint_applet`) и `compile_applet`.
+
+### [Цикл 2 | Волна 1 | Проход 3/18 | Инструкция: Super.txt]
+- **Измененные файлы:** `src/game/engine.ts`
+- **Суть правок и ожидаемый эффект:** Устранены покадровые аллокации в игровом и камерном циклах (`engine.ts`):
+  1. В `updateGameplayCamera()` и `stepSimulation()` вынесены переиспользуемые структуры `_camBounds`, `_dynFovInput` и `_ch2CompleteInput` для `resolveObstacleCollisions()`, `computeDynamicCameraFov()` и `shouldTriggerCh2Completion()`.
+  2. В `stepFlies()`, `stepCampaignActs()` и `animateUspokh()` циклы `for..of` переведены на индексный проход без аллокации итераторов, а проверки дистанции до зеркального пруда, листьев-укрытий и ловушек переведены на сравнение квадратов расстояний без лишних вызовов `Math.hypot`.
+- **Проверка инвариантов:** Управление (Touch/Mouse/Keyboard/Gamepad), хитбоксы, AI, квесты, разделение React/Three.js и аудио не затронуты. Пройдены `tsx --test` (60/60), `tsc --noEmit` (`lint_applet`) и `compile_applet`.
+
+### [Цикл 2 | Волна 1 | Проход 4/18 | Инструкция: Super.txt]
+- **Измененные файлы:** `src/game/rules.ts`, `src/game/engine.ts`, `src/game/rules.test.ts`
+- **Суть правок и ожидаемый эффект:** Усилена живая биомеханика вторичного движения и отклик Verlet-тканей (`[0.1.17]`):
+  1. В `computeSpiderBiomechanics()` (`rules.ts`) добавлены каналы `abdomenYawLag` и `abdomenRollLag` (без покадровых аллокаций), вычисляющие инерционное отставание и крен тяжёлого брюшка при резких поворотах, спринте и парении.
+  2. В `engine.ts` (`animatePavutin`) эти сигналы плавно демпфируются (`smoothedAbdomenYawLag` / `smoothedAbdomenRollLag`) на брюшке и противофазно на турели прядильных бородавок (`spinneretGroup`), а в `clothAirBurst` для паруса и мантии добавлены аэродинамические импульсы от сжатия при приземлении и взмахов нити при парировании (`fencingTimer`).
+- **Проверка инвариантов:** Управление, коллайдеры, хитбоксы, сюжет и аудио полностью сохранены; добавлен юнит-тест `Cycle 2 Pass 4` в `rules.test.ts`. Пройдены `tsx --test` (61/61), `tsc --noEmit` (`lint_applet`) и `compile_applet`.
+### [Цикл 2 | Волна 1 | Проход 5/18 | Инструкция: Super.txt]
+- **Измененные файлы:** `src/game/terrain.ts`, `src/game/engine.ts`
+- **Суть правок и ожидаемый эффект:** Проведён инженерный аудит первой волны:
+  1. В `terrain.ts` (`terrainVertexColor`) вызовы `Math.hypot` заменены на раннее отсечение по квадратам расстояний (`pondDistSq < 1.5625` и `ditchDistSq < 23.04`), что сокращает тригонометрические и квадратные вычисления при окраске вершин чанков.
+  2. В `engine.ts` (`stepWaspMotion`) предвычислены статические высоты точек патруля и насеста осы (`WASP_PERCH_Y`, `WASP_PATROL_CENTER_CH2_Y`, `WASP_PATROL_CENTER_CH3_Y`), добавлено кэширование `lastWaspWingEmissiveHex` и `lastWaspShadowHex` (с очисткой в `resetTransientUiAndSampleCaches`) для исключения лишнего парсинга `.setHex(...)` каждый кадр, а `Math.hypot` заменён на `Math.sqrt`.
+- **Проверка инвариантов:** Asset Immunity, аудио-движок, коллайдеры, хитбоксы и сценарий полностью сохранены. Пройдены `tsx --test` (61/61), `tsc --noEmit` (`lint_applet`) и `compile_applet`.
+
+### [Цикл 2 | Волна 1 | Проход 6/18 | Инструкция: 3D.txt]
+- **Измененные файлы:** `src/game/models.ts`, `src/game/rendererPool.ts`, `src/game/engine.ts`, `object_catalog.md`
+- **Суть правок и ожидаемый эффект:** Художественная переработка верхних незакрытых позиций из `object_catalog.md` (Приоритет 1 #12 и Приоритет 2 #15) с визуальной проверкой в headless Chromium:
+  1. **Оса Хряж-Сякая (`createKhryazhSyakayaModel`)**: добавлены скульптурный щиток и проподеум (`LatheGeometry`), переднеспиночный воротничок, мезоплевральные кили, тегулы крыльев (`ExtrudeGeometry`), надглазничные валики, `112` инстансов грудного бархатного ворса и `64` инстанса спинных чешуек (`InstancedMesh`), герметичные тергиты `createIchnTergiteGeo`, непрерывная иерархия суставов лап (`femPivot -> kneePivot -> tarsPivot`) без разрывов, корректный микро-рельеф хитина (`spiderChitinNormal`), симметричное зеркалирование крыльев (`createMirroredRightWingGeo`) с объёмными жилками/птеростигмой и полная очистка через `.dispose()`.
+  2. **12 видов мух (`createFlyResourcePool` / `createFlyModel`)**: в общем пуле созданы скульптурные грудь, щиток (`ExtrudeGeometry`), воротничок, брюшные тергиты и талия (`LatheGeometry`), почкообразные глаза, двусторонние криволинейные усики/аристы/лапки, коленчатый хоботок, гальтеры, гранёная капля плакунчика (`tearOrbGeo`), спиральный кокон шёлка, жилки крыльев и `20` грудных щетинок (`InstancedMesh`) на муху с прогревом в `rendererPool.ts` и очисткой пула в `engine.ts` (`detachForPool`).
+- **Проверка инвариантов:** Управление, хитбоксы, анимации полёта/преследования, разделение React/Three.js и аудио сохранены; визуальный суд в Chromium (`c2p6-v3-flies-closeup.png`, `c2p6-v4-wasp-closeup.png`, `c2p6-v2-live.png`) подтвердил 0 ошибок консоли и чистые пропорции. Пройдены `tsx --test` (61/61), `tsc --noEmit` (`lint_applet`) и `compile_applet`.
+
+### [Цикл 2 | Волна 2 | Проход 7/18 | Инструкция: Super.txt]
+- **Измененные файлы:** `src/game/engine.ts`
+- **Суть правок и ожидаемый эффект:** Оптимизированы матричные вычисления частиц, проверки дистанций мух и кэширование мировых подсказок:
+  1. В `updateMotes()`, `updateWindStreaks()` и `updateRainStreaks()` убраны покадровые вызовы `_dummy.updateMatrix()` / `Quaternion.setFromEuler` / `Matrix4.compose`: матрицы частиц пыльцы (`Float32Array`), предвычисленного базиса ветра (`_windBasisEls`) и дождевых струй (с вынесенными `cosY`/`sinY`) записываются напрямую в `instanceMatrix.array`.
+  2. В `stepFlies()` вызовы `distanceTo()` с `Math.sqrt` заменены на `distanceToSquared()` (`3.5344` и `1.8225`).
+  3. В `emitWorldPromptIfChanged()` строковый шаблонный ключ `formatKey` заменён на прямое сравнение примитивных полей (`lastPromptKind`, `lastPromptTargetId`, `lastPromptLang`, `lastPromptBindPrimary`, `lastPromptBindSecondary`), сбрасываемых в `resetTransientUiAndSampleCaches()`, что полностью устраняет покадровые строковые аллокации возле якорей и мух.
+- **Проверка инвариантов:** Визуальное поведение частиц, дождя, ветра, подсказок мира, управление, физика и аудио полностью сохранены. Пройдены `tsx --test` (61/61), `tsc --noEmit` (`lint_applet`) и `compile_applet`.
+
+### [Цикл 2 | Волна 2 | Проход 8/18 | Инструкция: Super.txt]
+- **Измененные файлы:** `src/game/clothPhysics.ts`
+- **Суть правок и ожидаемый эффект:** Оптимизирована Verlet-симуляция ткани (`SilkClothSim`):
+  1. В конструкторе предвычислен массив весов свободного края `freeWeight: Float32Array` (градиент от закреплённого воротника `0.45` до кромки `1.20`), что придаёт мантии и парусу Паутина естественную волновую гибкость по длине полотна при сохранении жёсткости крепления.
+  2. Из горячего по-вершинного цикла `step()` убран лишний вызов `Math.cos(phase * 1.37)` и `Math.sin(phase * 0.85)`: вторичные гармоники вычисляются алгебраически по формуле двойного угла (`sin2P = 2 * sinP * cosP`), а инвариантные коэффициенты (`gustAmp`, `flutterAmp`, `windForceX/Z`, `restoreK14/18`) вынесены за цикл.
+- **Проверка инвариантов:** Все ограничения `maxDisplacement`, сброс `reset()`, `airBurst` и физика паруса/мантии Паутина полностью сохранены. Пройдены `tsx --test` (61/61), `tsc --noEmit` (`lint_applet`) и `compile_applet`.
+
+### [Цикл 2 | Волна 2 | Проход 9/18 | Инструкция: Super.txt]
+- **Измененные файлы:** `src/game/terrainChunks.ts`
+- **Суть правок и ожидаемый эффект:** Оптимизированы стриминг и инстансинг процедурных чанков:
+  1. В `ChunkTerrainManager.update()` исключены аллокации кортежей `[key, slot]` от `.entries()` и двойное вычисление `chunkCoordKey()` за счёт переиспользуемых массивов `desiredKeysScratch` и `releaseKeysScratch`.
+  2. В `rebuildActivePropInstances()` кроны деревьев переведены на предвычисленную таблицу `CROWN_RGB_BY_REALM`, что полностью устраняет повторные конверсии `Color.setHSL()`.
+  3. В `rebuildGrassInstances()` матрицы травы и instance-цвета записываются напрямую в `Float32Array` буферы `instanceMatrix.array` и `instanceColor.array` минуя вызовы `setMatrixAt`/`setColorAt`.
+- **Проверка инвариантов:** Коллайдеры, цвета биомов, плотность растительности и стриминг чанков не изменены. Пройдены `tsx --test` (61/61), `tsc --noEmit` (`lint_applet`) и `compile_applet`.
+
+### [Цикл 2 | Волна 2 | Проход 10/18 | Инструкция: Super.txt]
+- **Измененные файлы:** `src/game/engine.ts`
+- **Суть правок и ожидаемый эффект:** Усилена тактильность рывка/гарпуна и устранены аллокации в обработчиках движения:
+  1. В `triggerDash()` убраны временные объекты и вызов `computeWowCameraAndMovementStep()` переведён на переиспользуемые скратч-буферы `_wowTargetPos2D`/`_wowSpiderPos2D`/`_wowTouchVec`/`_wowInput`/`_wowOut`.
+  2. Добавлен тактильный отклик (`trauma` импульс при рывке `0.14`, пуске гарпуна `0.16` + растяжении `spiderSquashY = 1.26` + активном `isSprinting` для динамического `FOV` в полёте + ударном приземлении `0.22`, с учётом флага `reducedEffects`).
+  3. В `updateGameplayCamera()` добавлено кэширование высоты рельефа под якорем камеры (`lastCamAnchorGroundX/Z/Realm`), убран `Math.hypot` в проверке `term_stov` и добавлен порог выравнивания перед `Quaternion.slerp`.
+- **Проверка инвариантов:** Управление (Touch/Mouse/Keyboard/Gamepad), коллайдеры, хитбоксы и сценарий полностью сохранены. Пройдены `tsx --test` (61/61), `tsc --noEmit` (`lint_applet`) и `compile_applet`.
+
+### [Цикл 2 | Волна 2 | Проход 11/18 | Инструкция: Super.txt]
+- **Измененные файлы:** `src/game/engine.ts`
+- **Суть правок и ожидаемый эффект:** Проведён инженерный аудит второй волны:
+  1. Убрано неиспользуемое поле `lastPromptFormatKey`, а оставшиеся в горячих циклах `stepSimulation()`, `stepCampaignActs()`, `stepFlies()`, `animatePavutin()` и `updateHeroRimLight()` вызовы `Math.hypot()`, `.distanceTo()` и `.length()` переведены на сравнение квадратов расстояний и `Math.sqrt()`.
+  2. В `updateInteractables()` и `animateFloraAndCaches()` добавлено кэширование `lastTargetSporeHex` и `lastBeaconVisualStates` (с очисткой в `resetTransientUiAndSampleCaches()`), чтобы исключить покадровые `.setHex()` без смены состояния, а матрицы `targetSporesInst` записываются напрямую в `Float32Array` без `_dummy.updateMatrix()`.
+- **Проверка инвариантов:** Asset Immunity, Verlet-ткани, управление, сюжет, хитбоксы и аудио полностью сохранены. Пройдены `tsx --test` (61/61), `tsc --noEmit` (`lint_applet`) и `compile_applet`.
+
+### [Цикл 2 | Волна 2 | Проход 12/18 | Инструкция: 3D.txt]
+- **Измененные файлы:** `src/game/models.ts`, `object_catalog.md`
+- **Суть правок и ожидаемый эффект:** Художественная переработка верхних незакрытых позиций из `object_catalog.md` (Приоритет 2 #16 и #17) в два раунда визуальной критики и доводки в headless Chromium:
+  1. **Ночные стрижи (`swifts`)**: созданы скульптурные обтекаемые фюзеляж и грудка (`LatheGeometry`), вложенная голова с изогнутым клювом и нижнеорбитальным ободком глаз, параметрические серповидные крылья (`createSwiftWingMembraneGeo`) с единой кривой `swiftWingLeadZ/DihedralY` для беззазорной стыковки лонжеронов (`swiftWingSparGeoL/R`), вильчатый хвост со стримерами и `16` спинных + `36` перекрывающихся маховых (`18` на крыло) + `8` хвостовых перьев (`InstancedMesh`) с шейдером Френеля.
+  2. **Союзники (`uspokh`, `livingUspokhRig`, `araneaRig`)**: Успоху добавлены 12 изогнутых прядей бороды (`elderBeardGeo`), двужильный шёлковый пояс, лунный янтарный талисман, корона и `28` плоско прилегающих лишайниковых чешуек (`InstancedMesh`); Аранее добавлены изумрудная шёлковая шаль через плечи и грудь с нагрудной брошью (`araneaSashGeo`/`DiademCrestGeo`), золотые восковые рога, венец прядильных бородавок и `24` золотые жемчужины плена (`InstancedMesh`), с полной очисткой в `perRigInstanced`/`dispose()`.
+- **Проверка инвариантов:** Управление, хитбоксы, анимации полёта/диалогов и аудио сохранены; финальная проверка в Chromium (`c2p12-v4-allies-final.png`, `c2p12-v4-swifts-final.png`, 0 ошибок консоли) подтвердила отсутствие зазоров и цельный силуэт. Пройдены `tsx --test` (61/61), `tsc --noEmit` (`lint_applet`) и `compile_applet`.
+
+### [Цикл 2 | Волна 3 | Проход 13/18 | Инструкция: Super.txt]
+- **Измененные файлы:** `src/game/engine.ts`
+- **Суть правок и ожидаемый эффект:** Оптимизированы покадровые циклы анимации флоры, коконов мотыльков, ряби пруда и маяков в `engine.ts`:
+  1. В `animateFloraAndCaches()` матрицы `moonBudCalyxInst` (чистый Y-поворот и масштаб), `mothCocoonCoreInst` (Y-поворот и масштаб) и RGB-цвета `moonBudGlowInst`/`rootCacheAmberInst`/`mothCocoonCoreInst` записываются напрямую в типизированные буферы `Float32Array` (`instanceMatrix.array` / `instanceColor.array`), минуя вызовы `_dummy.updateMatrix()`, `setMatrixAt()` и `setColorAt()`.
+  2. В `updatePondRipples()` исключены вызовы `_dummy.updateMatrix()` и `setMatrixAt()` за счёт прямой записи диагональной матрицы в `instanceMatrix.array` и пропуска вычислений матрицы вне `hollow`.
+  3. Добавлено кэширование `lastCh3BeaconsVisible` и `lastLunarTearEmissive` (с очисткой в `resetTransientUiAndSampleCaches()`), чтобы пропускать цикл маяков Акта I за пределами `ch3_great_pattern` и лишнюю запись `emissiveIntensity` Лунного Разрыва.
+- **Проверка инвариантов:** Анимации бутонов, тайников, коконов мотыльков, волн на воде и Лунного Разрыва, а также физика, сюжет и аудио полностью сохранены. Пройдены `tsx --test` (61/61), `tsc --noEmit` (`lint_applet`) и `compile_applet`.
+
+### [Цикл 2 | Волна 3 | Проход 14/18 | Инструкция: Super.txt]
+- **Измененные файлы:** `src/game/engine.ts`, `src/game/models.ts`
+- **Суть правок и ожидаемый эффект:** Оптимизированы шейдерные ключи, обновления материалов паутины/света и вычисление направляющей шёлковой нити:
+  1. В `models.ts` для `starMat.onBeforeCompile` добавлен `customProgramCacheKey = () => 'night_sky_stars_v1'`, исключающий коллизии и повторную компиляцию шейдера мерцающих звёзд.
+  2. В `engine.ts` для `webPulseEntries` добавлено кэширование `lastVisible` и `lastDurFactor`, чтобы пропускать лишние записи `.visible`, `.opacity` (изменяется только при смене прочности) и `.emissiveIntensity` на средней дистанции; обновление `pantryLight.intensity` ограничено `hollow`, добавлено кэширование `lastAnchorDewEmissive` и `lastUspokhSilkEmissive` (со сбросом в `resetTransientUiAndSampleCaches()`).
+  3. В `updateInteractables()` для `trailingFilamentMesh` убран повторный `Math.sqrt`/`.lerp()` за счёт `subVectors` + `multiplyScalar(1 / dist)` по одному вычислению корня.
+- **Проверка инвариантов:** Визуальное свечение паутин, нити за пауком, огни кладовой/пруда, звёзды, физика и аудио не изменены. Пройдены `tsx --test` (61/61), `tsc --noEmit` (`lint_applet`) и `compile_applet`.
+
+### [Цикл 2 | Волна 3 | Проход 15/18 | Инструкция: Super.txt]
+- **Измененные файлы:** `src/game/rules.ts`
+- **Суть правок и ожидаемый эффект:** Устранены скрытые аллокации и лишние вызовы `Math.hypot` / `groundHeightAt` в чистых функциях `rules.ts`:
+  1. В `detectLocationZone()`, `stepWaspAI()`, `stepMowerBoss()` и `projectToRadarCoords()` проверки радиусов заменены на квадраты расстояний (в `projectToRadarCoords` корень считается только при выходе за границу радара).
+  2. В `findVerzilTrampledPatternIds()` сначала выполняется быстрая проверка квадрата расстояния до сапог Верзилы, а `groundHeightAt(..., 'fields')` (с шумом `fbm2D`) вызывается только при фактическом наложении.
+  3. В `computeCh3CompassTarget()` цепочки `.filter()`, `.reduce()` и `new Map()` заменены на индексные проходы по якорям без промежуточных аллокаций массивов.
+- **Проверка инвариантов:** Все правила квестов, компас Главы 3, детекция зон, AI осы и косилки полностью сохранены. Пройдены `tsx --test` (61/61), `tsc --noEmit` (`lint_applet`) и `compile_applet`.
+
+### [Цикл 2 | Волна 3 | Проход 16/18 | Инструкция: Super.txt]
+- **Измененные файлы:** `src/game/engine.ts`
+- **Суть правок и ожидаемый эффект:** Повышена отзывчивость боёвки/действий и очищены оставшиеся вызовы расстояний и джиттер HUD:
+  1. В `findNearestAnchor()`, `findNearestGrappleAnchor()`, `tryActSpecialInteract()`, `handleCampaignPatternClosed()`, `tryHarvestNearbyFly()` и цикле близости осы/мух (`stepSimulation`) проверки дистанций переведены на сравнение квадратов (`distanceToSquared` / `dx*dx + dz*dz`), а расчёт дистанции до осы в `sound.updateWaspBuzz` и `pushHud` пропускается (`999`), когда оса не активна.
+  2. В `pluckThicketString()` и `rescueAraneaInNest()` добавлена мягкая тактильная отдача (`hitstopTimer`, `trauma` с учётом `reducedEffects`, `spiderSquashY`).
+  3. В `pushHud()` экранные координаты проекции Паутина (`spiderScreenPos.xPct`/`yPct`) округляются до десятых долей процента для снижения лишних DOM-пересчётов.
+- **Проверка инвариантов:** Хитбоксы, баланс, разделение React/Three.js, управление и аудио полностью сохранены. Пройдены `tsx --test` (61/61), `tsc --noEmit` (`lint_applet`) и `compile_applet`.
+
+### [Цикл 2 | Волна 3 | Проход 17/18 | Инструкция: Super.txt]
+- **Измененные файлы:** `src/game/engine.ts`
+- **Суть правок и ожидаемый эффект:** Проведён финальный инженерный аудит третьей волны:
+  1. Проверены все `onBeforeCompile` / `customProgramCacheKey`, вызовы `dispose()`, `Math.hypot()` и `.distanceTo()` во всех модулях `src/game/`: утечек GPU-ресурсов и конфликтов шейдерных программ не выявлено.
+  2. В `engine.ts` (секция пульсации росы активного якоря в `stepSimulation`) устранены покадровые вызовы `_dummy.updateMatrix()` и `setMatrixAt()` на `anchorDewInst` за счёт прямой записи диагональной матрицы в `Float32Array` (`instanceMatrix.array`), а запись цвета в `instanceColor.array` теперь выполняется только при смене активного якоря (`prevActiveDewIdx !== activeIdx`).
+- **Проверка инвариантов:** Asset Immunity, физика, шейдеры, сценарий и аудио полностью сохранены. Пройдены `tsx --test` (61/61), `tsc --noEmit` (`lint_applet`) и `compile_applet`.
+
+### [Цикл 2 | Волна 3 | Проход 18/18 | Инструкция: 3D.txt]
+- **Измененные файлы:** `src/game/models.ts`, `object_catalog.md`
+- **Суть правок и ожидаемый эффект:** Завершена художественная переработка верхних незакрытых позиций из `object_catalog.md` (Приоритет 3 #20 и #21) с тремя раундами визуальной проверки и полировки в headless Chromium:
+  1. **Архитектура Осиного Улья (`fortressColInst`, `araneaCocoon`, `waxVeil`)**: колонны крепости заменены на скульптурные рифлёные столбы с шестигранными плинтусами, капителями, 6 витыми рёбрами, сотовыми ячейками в межосевых нишах и восковыми каплями; кокон Аранеи перестроен в ребристый янтарно-восковой купол с 18 сотовыми пластинами (`InstancedMesh`), 3 спиральными шёлковыми жгутами, точно прилегающими к профилю оболочки, и 8 потёками воска (с устранением пересечения валуна `rock_nettle_flank` в Актe III и заменой чешуйчатой карты `waxMat` на органическую фактуру воска); подол `waxVeil` королевы дополнен 12 восковыми подвесками.
+  2. **Тайники под корнями Успоха (`rootCacheBarkInst`, `rootCacheAmberInst`)**: простые цилиндры и додекаэдры заменены на переплетённые корневые арки-ниши с контрфорсами, боковыми трутовиками и чашей с планарной UV-развёрткой без стяжки к центру, укрывающие парящую гранёную шестиугольную слезу янтаря в перевязи (совместимую с изменением цвета `instanceColor` в `engine.ts`).
+- **Проверка инвариантов:** Коллизии, логика квестов/спасения Аранеи, управление, разделение React/Three.js, `.dispose()` и аудио не затронуты. Визуальный аудит в Chromium (`c2p18-v2-rootcache.png`, `c2p18-v2-cocoon.png`, `c2p18-v2-queen-veil.png`, `c2p18-v3-pillar.png`, `c2p18-v3-fortress-live.png`, 0 ошибок консоли) подтвердил отсутствие зазоров, наложений и корректность материалов. Пройдены `tsx --test` (61/61), `tsc --noEmit` (`lint_applet`) и `compile_applet`.
+
+
+

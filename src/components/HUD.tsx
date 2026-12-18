@@ -36,6 +36,7 @@ interface HUDProps {
   onEcho: () => void;
   onReleaseWasp?: () => void;
   onRepairSail?: () => void;
+  onChooseUnderhiveEnding?: (choice: 'pact' | 'seal') => void;
 }
 
 export const HUD: React.FC<HUDProps> = React.memo(({
@@ -64,6 +65,7 @@ export const HUD: React.FC<HUDProps> = React.memo(({
   onEcho,
   onReleaseWasp,
   onRepairSail,
+  onChooseUnderhiveEnding,
 }) => {
   const [journalOpen, setJournalOpen] = useState(false);
   const handleToggleJournal = useCallback(() => setJournalOpen((prev) => !prev), []);
@@ -96,6 +98,7 @@ export const HUD: React.FC<HUDProps> = React.memo(({
         onEcho={onEcho}
         onReleaseWasp={onReleaseWasp}
         onRepairSail={onRepairSail}
+        onChooseUnderhiveEnding={onChooseUnderhiveEnding}
         onToggleMute={onToggleMute}
         onPause={onPause}
         onOpenSettings={onOpenSettings}
@@ -126,6 +129,7 @@ export const HUD: React.FC<HUDProps> = React.memo(({
         onToggleGuideMode={onToggleGuideMode}
         onReleaseWasp={onReleaseWasp}
         onRepairSail={onRepairSail}
+        onChooseUnderhiveEnding={onChooseUnderhiveEnding}
       />
       <WorldPrompt prompt={journalOpen || !settings.guideMode ? null : worldPrompt} uiScale={settings.uiScale} />
       <DesktopControls
