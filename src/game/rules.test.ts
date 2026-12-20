@@ -1356,7 +1356,7 @@ test('Pond hydroplaning detection, terrain slope alignment, and full-body biomec
   assert.ok(slope.roll >= -0.42 && slope.roll <= 0.42);
 
   // Biomechanics solver distinguishes walk, sprint, swim, fencing, blinking, lip speech, and finger curl
-  const walk = computeSpiderBiomechanics({
+  const walkInput = {
     elapsed: 1.5,
     isMoving: true,
     isSprinting: false,
@@ -1375,7 +1375,8 @@ test('Pond hydroplaning detection, terrain slope alignment, and full-body biomec
     nearAnchor: false,
     gazeYawDelta: 0.2,
     gazePitchDelta: -0.1,
-  });
+  };
+  const walk = computeSpiderBiomechanics(walkInput);
   assert.equal(walk.gaitFreq, 8.5);
   assert.equal(walk.strideAmp, 0.34);
   assert.ok(walk.gazeYaw > 0.15);
@@ -1432,8 +1433,18 @@ test('Pond hydroplaning detection, terrain slope alignment, and full-body biomec
   assert.equal(swim.swimFactor, 1);
   assert.equal(swim.gaitFreq, 6.4);
   assert.equal(swim.strideAmp, 0.56);
+  assert.equal(swim.landingFlex, 0);
   assert.ok(sprint.parryArc > 0.4);
   assert.ok(sprint.browTilt > 0);
+  assert.ok(sprint.turnSpinBias > 0.5);
+
+  const landed = computeSpiderBiomechanics({
+    ...walkInput,
+    yawRate: -2.0,
+    squashY: 0.72,
+  });
+  assert.ok(landed.landingFlex > 0.9);
+  assert.ok(landed.turnSpinBias < -0.4);
 });
 
 test('Expanded world bounds, Moth Cocoons, Pattern Guardians Resonance, 20 Lore IDs, and NPC kinematics', () => {
@@ -2101,6 +2112,40 @@ test('SilkClothSim keeps pinned row fixed while fluttering tail vertices under a
   assert.ok(Math.abs(deflectedTailZ - initialTailZ) <= 0.2501);
   assert.ok(Number.isFinite(deflectedTailZ));
 
+  // Wet cloth sags lower under added rain weight than dry/frosted cloth
+  const wetSim = new SilkClothSim(plane.clone(), { segX: 4, segY: 4, pinMode: 'top_row', gravityY: -4.2 });
+  const wetPos = (wetSim as unknown as { posAttr: THREE.BufferAttribute }).posAttr;
+  for (let i = 0; i < 16; i++) {
+    wetSim.step({
+      dt: 0.016,
+      elapsed: i * 0.016,
+      forwardSpeed: 0,
+      verticalVel: 0,
+      yawRate: 0,
+      windStrength: 0.2,
+      wetness: 0.95,
+      frostStiffness: 0,
+    });
+  }
+  const wetTailY = wetPos.getY(wetPos.count - 1);
+
+  const frostSim = new SilkClothSim(plane.clone(), { segX: 4, segY: 4, pinMode: 'top_row', gravityY: -4.2 });
+  const frostPos = (frostSim as unknown as { posAttr: THREE.BufferAttribute }).posAttr;
+  for (let i = 0; i < 16; i++) {
+    frostSim.step({
+      dt: 0.016,
+      elapsed: i * 0.016,
+      forwardSpeed: 0,
+      verticalVel: 0,
+      yawRate: 0,
+      windStrength: 0.2,
+      wetness: 0,
+      frostStiffness: 0.95,
+    });
+  }
+  const frostTailY = frostPos.getY(frostPos.count - 1);
+  assert.ok(wetTailY < frostTailY);
+
   sim.reset();
   assert.ok(Math.abs(posAttr.getZ(posAttr.count - 1) - initialTailZ) < 1e-5);
   plane.dispose();
@@ -2601,6 +2646,8 @@ test('Cycle 2 Pass 4 computeSpiderBiomechanics computes clamped inertial abdomen
     parryArc: 0,
     abdomenYawLag: 0,
     abdomenRollLag: 0,
+    landingFlex: 0,
+    turnSpinBias: 0,
   };
   const glidingTurn = computeSpiderBiomechanics(
     {
@@ -2881,6 +2928,140 @@ test('computeExpansionChronicles tracks all 6 expansion milestones and i18n cove
     assert.ok(t.winFrostLabel.length > 0);
     assert.ok(t.continueActVCta.length > 0);
   }
+});
+
+test('Cycle 2 Pass 11 computeSpiderBiomechanics tightens stride and boosts cadence on steep grounded slopes', () => {
+  const flatOut = computeSpiderBiomechanics({
+    elapsed: 1.5,
+    isMoving: true,
+    isSprinting: false,
+    isGrounded: true,
+    velY: 0,
+    yawRate: 0,
+    terrainPitch: 0,
+    terrainRoll: 0,
+    isSwimming: false,
+    isSailGliding: false,
+    isFencing: false,
+    combatBlend: 0,
+    shootRecoil: 0,
+    fearIntensity: 0,
+    isSpeaking: false,
+    nearAnchor: false,
+    gazeYawDelta: 0,
+    gazePitchDelta: 0,
+  });
+  const steepOut = computeSpiderBiomechanics({
+    elapsed: 1.5,
+    isMoving: true,
+    isSprinting: false,
+    isGrounded: true,
+    velY: 0,
+    yawRate: 0,
+    terrainPitch: 0.45,
+    terrainRoll: 0,
+    isSwimming: false,
+    isSailGliding: false,
+    isFencing: false,
+    combatBlend: 0,
+    shootRecoil: 0,
+    fearIntensity: 0,
+    isSpeaking: false,
+    nearAnchor: false,
+    gazeYawDelta: 0,
+    gazePitchDelta: 0,
+  });
+  assert.ok(steepOut.gaitFreq > flatOut.gaitFreq * 1.1, 'Steep slope should elevate gait cadence');
+  assert.ok(steepOut.strideAmp < flatOut.strideAmp * 0.86, 'Steep slope should shorten stride amplitude');
+
+  const swimOut = computeSpiderBiomechanics({
+    elapsed: 1.5,
+    isMoving: true,
+    isSprinting: false,
+    isGrounded: true,
+    velY: 0,
+    yawRate: 0,
+    terrainPitch: 0.45,
+    terrainRoll: 0,
+    isSwimming: true,
+    isSailGliding: false,
+    isFencing: false,
+    combatBlend: 0,
+    shootRecoil: 0,
+    fearIntensity: 0,
+    isSpeaking: false,
+    nearAnchor: false,
+    gazeYawDelta: 0,
+    gazePitchDelta: 0,
+  });
+  assert.equal(swimOut.gaitFreq, 6.4, 'Swimming cadence ignores terrain slope');
+});
+
+test('Cycle 3 Pass 18 computeSpiderBiomechanics stabilizes gaze while sprinting and curls pedipalps under fear', () => {
+  const calmIdle = computeSpiderBiomechanics({
+    elapsed: 1.0,
+    isMoving: false,
+    isSprinting: false,
+    isGrounded: true,
+    velY: 0,
+    yawRate: 0,
+    terrainPitch: 0,
+    terrainRoll: 0,
+    isSwimming: false,
+    isSailGliding: false,
+    isFencing: false,
+    combatBlend: 0,
+    shootRecoil: 0,
+    fearIntensity: 0,
+    isSpeaking: false,
+    nearAnchor: false,
+    gazeYawDelta: 0.24,
+    gazePitchDelta: 0.2,
+  });
+  const sprintLook = computeSpiderBiomechanics({
+    elapsed: 1.0,
+    isMoving: true,
+    isSprinting: true,
+    isGrounded: true,
+    velY: 0,
+    yawRate: 0,
+    terrainPitch: 0,
+    terrainRoll: 0,
+    isSwimming: false,
+    isSailGliding: false,
+    isFencing: false,
+    combatBlend: 0,
+    shootRecoil: 0,
+    fearIntensity: 0,
+    isSpeaking: false,
+    nearAnchor: false,
+    gazeYawDelta: 0.24,
+    gazePitchDelta: 0.2,
+  });
+  const fearfulIdle = computeSpiderBiomechanics({
+    elapsed: 1.0,
+    isMoving: false,
+    isSprinting: false,
+    isGrounded: true,
+    velY: 0,
+    yawRate: 0,
+    terrainPitch: 0,
+    terrainRoll: 0,
+    isSwimming: false,
+    isSailGliding: false,
+    isFencing: false,
+    combatBlend: 0,
+    shootRecoil: 0,
+    fearIntensity: 0.9,
+    isSpeaking: false,
+    nearAnchor: false,
+    gazeYawDelta: 0.24,
+    gazePitchDelta: 0.2,
+  });
+  assert.ok(Math.abs(sprintLook.gazeYaw - calmIdle.gazeYaw * 0.75) < 1e-6);
+  assert.ok(Math.abs(sprintLook.gazePitch - calmIdle.gazePitch * 0.75) < 1e-6);
+  assert.equal(calmIdle.fingerCurl, 0);
+  assert.ok(fearfulIdle.fingerCurl > 0.15 && fearfulIdle.fingerCurl <= 1);
 });
 
 

@@ -3441,6 +3441,7 @@ export interface SpiderBiomechanicsInput {
   nearAnchor: boolean;
   gazeYawDelta: number;
   gazePitchDelta: number;
+  squashY?: number;
 }
 
 export interface SpiderBiomechanicsOutput {
@@ -3461,6 +3462,8 @@ export interface SpiderBiomechanicsOutput {
   parryArc: number;
   abdomenYawLag: number;
   abdomenRollLag: number;
+  landingFlex: number;
+  turnSpinBias: number;
 }
 
 export function computeSpiderBiomechanics(
@@ -3483,6 +3486,8 @@ export function computeSpiderBiomechanics(
     parryArc: 0,
     abdomenYawLag: 0,
     abdomenRollLag: 0,
+    landingFlex: 0,
+    turnSpinBias: 0,
   },
 ): SpiderBiomechanicsOutput {
   const {
@@ -3504,26 +3509,31 @@ export function computeSpiderBiomechanics(
     nearAnchor,
     gazeYawDelta,
     gazePitchDelta,
+    squashY = 1,
   } = input;
 
   const swimFactor = isSwimming ? 1 : 0;
   const fencingFactor = isFencing ? 1 : Math.min(1, combatBlend * 0.72);
   const shootKick = Math.max(0, Math.min(1, shootRecoil));
 
-  out.gaitFreq = isSwimming
+  const slopeEffort =
+    isGrounded && !isSwimming ? Math.min(1, Math.max(0, Math.abs(terrainPitch) - 0.12) / 0.33) : 0;
+  const baseFreq = isSwimming
     ? 6.4
     : isSprinting
       ? 12.8
       : isMoving
         ? 8.5
         : 2.2;
-  out.strideAmp = isSwimming
+  out.gaitFreq = baseFreq * (isMoving && !isSwimming ? 1 + slopeEffort * 0.12 : 1);
+  const baseStride = isSwimming
     ? 0.56
     : isSprinting
       ? 0.48
       : isMoving
         ? 0.34
         : 0.05;
+  out.strideAmp = baseStride * (isMoving && !isSwimming ? 1 - slopeEffort * 0.16 : 1);
 
   const rawTurnBank = Math.max(-0.34, Math.min(0.34, -yawRate * 0.095));
   out.turnBankRoll =
@@ -3557,8 +3567,9 @@ export function computeSpiderBiomechanics(
   }
   out.blinkWeight = blinkWeight;
 
-  out.gazeYaw = Math.max(-0.35, Math.min(0.35, gazeYawDelta));
-  out.gazePitch = Math.max(-0.26, Math.min(0.26, gazePitchDelta));
+  const gazeStab = isSprinting && isMoving ? 0.75 : 1;
+  out.gazeYaw = Math.max(-0.35, Math.min(0.35, gazeYawDelta * gazeStab));
+  out.gazePitch = Math.max(-0.26, Math.min(0.26, gazePitchDelta * gazeStab));
 
   const speechCadence = isSpeaking
     ? 0.35 + Math.abs(Math.sin(elapsed * 13.5)) * 0.55 * (0.65 + 0.35 * Math.cos(elapsed * 4.7))
@@ -3568,7 +3579,14 @@ export function computeSpiderBiomechanics(
   const weaveFinger = nearAnchor ? 0.52 + Math.sin(elapsed * 7.8) * 0.32 : 0;
   const fenceFinger = fencingFactor * (0.45 + Math.sin(elapsed * 11.2) * 0.25);
   const speakFinger = isSpeaking ? 0.28 + Math.sin(elapsed * 5.6) * 0.22 : 0;
-  out.fingerCurl = Math.max(0, Math.min(1, Math.max(weaveFinger, fenceFinger, speakFinger)));
+  const fearGuard =
+    fearIntensity > 0.3
+      ? Math.min(1, (fearIntensity - 0.3) / 0.7) * (0.35 + 0.12 * Math.sin(elapsed * 9.2))
+      : 0;
+  out.fingerCurl = Math.max(
+    0,
+    Math.min(1, Math.max(weaveFinger, fenceFinger, speakFinger, fearGuard)),
+  );
 
   // Expressive brow tilt (-0.25 calm curious lift to +0.34 focused combat/fear furrow)
   out.browTilt = Math.max(
@@ -3594,6 +3612,12 @@ export function computeSpiderBiomechanics(
   const lagGain = isSailGliding ? 0.11 : isSprinting ? 0.092 : 0.075;
   out.abdomenYawLag = Math.max(-0.26, Math.min(0.26, -yawRate * lagGain));
   out.abdomenRollLag = Math.max(-0.18, Math.min(0.18, yawRate * 0.055));
+
+  // 8-leg suspension flexion under landing compression & differential counter-step bias for pivoting
+  out.landingFlex = isGrounded && !isSwimming
+    ? Math.max(0, Math.min(1, (1 - squashY) / 0.28))
+    : 0;
+  out.turnSpinBias = Math.max(-1, Math.min(1, yawRate * 0.28));
 
   return out;
 }

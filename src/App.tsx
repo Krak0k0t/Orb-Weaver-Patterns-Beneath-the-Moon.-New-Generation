@@ -268,9 +268,19 @@ export default function App() {
         inputMode: isMobile ? 'touch' : 'keyboard',
       });
       engineRef.current = engine;
+      if (import.meta.env.DEV) {
+        (window as unknown as { __orbQa?: (opts: Parameters<OrbWeaverEngine['qaInspect']>[0]) => void }).__orbQa = (
+          opts,
+        ) => {
+          engineRef.current?.qaInspect(opts);
+        };
+      }
 
       return () => {
         disposed = true;
+        if (import.meta.env.DEV) {
+          delete (window as unknown as { __orbQa?: unknown }).__orbQa;
+        }
         engine.dispose();
         engineRef.current = null;
       };

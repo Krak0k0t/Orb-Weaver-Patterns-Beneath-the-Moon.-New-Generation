@@ -254,6 +254,8 @@ export interface ForestWorldHandle {
   pondWaterUniforms: {
     uTime: { value: number };
     uWindStrength: { value: number };
+    uRainIntensity: { value: number };
+    uSpiderPos: { value: THREE.Vector3 };
     uResolution: { value: THREE.Vector2 };
     uFogColor: { value: THREE.Color };
     uFogDensity: { value: number };
@@ -264,6 +266,7 @@ export interface ForestWorldHandle {
   };
   pondMistUniforms: {
     uTime: { value: number };
+    uWindStrength: { value: number };
     uFogColor: { value: THREE.Color };
     uFogDensity: { value: number };
     uFireflyPos: { value: THREE.Vector3[] };
@@ -274,6 +277,7 @@ export interface ForestWorldHandle {
   windTimeUniform: { value: number };
   windStrengthUniform: { value: number };
   windEnabledUniform: { value: number };
+  spiderBrushUniform: { value: THREE.Vector3 };
   moonBeamsGroup: THREE.Group;
   moonBeamMat: THREE.MeshStandardMaterial;
   anchorDewMat: THREE.MeshPhysicalMaterial;
@@ -310,17 +314,50 @@ function applyFoliageWindShader(
   swayFactor: number,
   centeredCard = false,
   subsurfaceRim = false,
+  spiderBrushUniform?: { value: THREE.Vector3 },
 ): void {
+  const hasBrush = Boolean(spiderBrushUniform);
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = windTimeUniform;
     shader.uniforms.uWindStrength = windStrengthUniform;
     shader.uniforms.uWindEnabled = windEnabledUniform;
+    if (spiderBrushUniform) {
+      shader.uniforms.uSpiderBrush = spiderBrushUniform;
+    }
     shader.vertexShader =
       `uniform float uWindTime;\nuniform float uWindStrength;\nuniform float uWindEnabled;\n` +
+      (hasBrush ? `uniform vec3 uSpiderBrush;\n` : '') +
       shader.vertexShader;
     const heightExpr = centeredCard
       ? 'clamp(length(position.xy) * 0.55, 0.12, 2.4)'
       : 'clamp(position.y, 0.0, 2.4)';
+    const brushSnippet = hasBrush
+      ? `
+        #ifdef USE_INSTANCING
+          vec4 bWorldPos = modelMatrix * instanceMatrix * vec4(transformed, 1.0);
+        #else
+          vec4 bWorldPos = modelMatrix * vec4(transformed, 1.0);
+        #endif
+        vec2 bDiff = bWorldPos.xz - uSpiderBrush.xz;
+        float bDistSq = dot(bDiff, bDiff);
+        float bHeightDiff = abs(bWorldPos.y - uSpiderBrush.y);
+        if (bDistSq < 1.96 && bHeightDiff < 1.35) {
+          float bDist = max(sqrt(bDistSq), 0.001);
+          float bFalloff = smoothstep(1.4, 0.16, bDist) * smoothstep(1.35, 0.15, bHeightDiff);
+          float bPush = bFalloff * clamp(position.y, 0.0, 1.55) * 0.68;
+          vec3 bWorldPush = vec3((bDiff.x / bDist) * bPush, -bPush * 0.24, (bDiff.y / bDist) * bPush);
+          #ifdef USE_INSTANCING
+            vec3 bAxisX = instanceMatrix[0].xyz;
+            vec3 bAxisY = instanceMatrix[1].xyz;
+            vec3 bAxisZ = instanceMatrix[2].xyz;
+            transformed.x += dot(bWorldPush, bAxisX) / max(dot(bAxisX, bAxisX), 0.001);
+            transformed.y += dot(bWorldPush, bAxisY) / max(dot(bAxisY, bAxisY), 0.001);
+            transformed.z += dot(bWorldPush, bAxisZ) / max(dot(bAxisZ, bAxisZ), 0.001);
+          #else
+            transformed += bWorldPush;
+          #endif
+        }`
+      : '';
     shader.vertexShader = shader.vertexShader.replace(
       '#include <begin_vertex>',
       `#include <begin_vertex>
@@ -338,7 +375,7 @@ function applyFoliageWindShader(
         transformed.x += gustWave * amp;
         transformed.y += flutter * amp;
         transformed.z += cos(windPhase * 0.9) * amp * 0.72;
-      }`,
+      }${brushSnippet}`,
     );
     if (subsurfaceRim) {
       shader.fragmentShader = shader.fragmentShader.replace(
@@ -351,7 +388,7 @@ function applyFoliageWindShader(
     }
   };
   material.customProgramCacheKey = () =>
-    `foliage_wind_v3_${swayFactor.toFixed(2)}_${centeredCard ? 1 : 0}_${subsurfaceRim ? 1 : 0}`;
+    `foliage_wind_v4_${swayFactor.toFixed(2)}_${centeredCard ? 1 : 0}_${subsurfaceRim ? 1 : 0}_${hasBrush ? 1 : 0}`;
 }
 
 /**
@@ -526,23 +563,26 @@ function applyVerticalCreaseAo(
  * never read as single flat cardboard billboards from any camera angle.
  */
 function createCurvedFoliageClusterGeo(size: number): THREE.BufferGeometry {
-  const buildCupped = (rotY: number, tiltX: number): THREE.BufferGeometry => {
-    const p = new THREE.PlaneGeometry(size, size, 3, 3);
+  const buildCupped = (rotY: number, tiltX: number, yOff = 0, scale = 1): THREE.BufferGeometry => {
+    const s = size * scale;
+    const p = new THREE.PlaneGeometry(s, s, 3, 3);
     const pos = p.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       const vx = pos.getX(i);
       const vy = pos.getY(i);
-      const r2 = (vx * vx + vy * vy) / (size * size * 0.5);
-      pos.setZ(i, (0.14 - r2 * 0.34) * size);
+      const r2 = (vx * vx + vy * vy) / (s * s * 0.5);
+      pos.setZ(i, (0.15 - r2 * 0.36) * s);
     }
     p.computeVertexNormals();
     p.rotateX(tiltX);
     p.rotateY(rotY);
+    if (yOff !== 0) p.translate(0, yOff, 0);
     return p;
   };
   return mergeSimpleGeometries([
-    buildCupped(0, -0.18),
-    buildCupped(Math.PI * 0.42, 0.22),
+    buildCupped(0, -0.22, 0, 1.0),
+    buildCupped(Math.PI * 0.36, 0.24, size * 0.06, 0.94),
+    buildCupped(Math.PI * 0.72, 0.68, size * 0.14, 0.88),
   ]);
 }
 
@@ -3089,8 +3129,8 @@ export function createKhryazhSyakayaModel(
     map: textures.waspScaleMap,
     normalMap: textures.waspScaleNormal,
     normalScale: new THREE.Vector2(0.42, 0.42),
-    roughnessMap: textures.chitinMicroScratchMap,
-    roughness: 0.19,
+    roughnessMap: textures.waspScaleRoughness,
+    roughness: 0.24,
     metalness: 0.3,
     clearcoat: 0.96,
     clearcoatRoughness: 0.08,
@@ -5133,6 +5173,7 @@ export function createForestWorld(
   const windTimeUniform = { value: 0 };
   const windStrengthUniform = { value: 0.18 };
   const windEnabledUniform = { value: 1.0 };
+  const spiderBrushUniform = { value: new THREE.Vector3(0, -100, 0) };
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     disposableGeos.push(g);
@@ -5172,6 +5213,8 @@ export function createForestWorld(
   const pondWaterUniforms = {
     uTime: { value: 0 },
     uWindStrength: { value: 0.18 },
+    uRainIntensity: { value: 0.0 },
+    uSpiderPos: { value: new THREE.Vector3(0, 0, 0) },
     uResolution: { value: new THREE.Vector2(1440, 900) },
     uFogColor: { value: new THREE.Color(0x070d18) },
     uFogDensity: { value: 0.022 },
@@ -5210,6 +5253,8 @@ export function createForestWorld(
       fragmentShader: /* glsl */ `
         uniform float uTime;
         uniform float uWindStrength;
+        uniform float uRainIntensity;
+        uniform vec3 uSpiderPos;
         uniform vec2 uResolution;
         uniform vec3 uFogColor;
         uniform float uFogDensity;
@@ -5247,7 +5292,29 @@ export function createForestWorld(
           float hz = waterNoise((p + vec2(0.0, 0.08)) * 2.1 + vec2(t * 0.55, -t * 0.42)) * 0.6
                    + waterNoise((p + vec2(0.0, 0.08)) * 4.8 + vec2(-t * 0.75, t * 0.62)) * 0.4;
 
-          vec3 N = normalize(vec3((h0 - hx) * 1.9, 1.0, (h0 - hz) * 1.9));
+          vec2 wakeVec = p - uSpiderPos.xz;
+          float wakeDist = length(wakeVec);
+          float spiderNearWater = smoothstep(0.55, 0.05, abs(uSpiderPos.y - vWorldPos.y));
+          float wakeAtten = exp(-wakeDist * 1.15) * spiderNearWater;
+          float wakeSlope = sin(wakeDist * 14.0 - uTime * 7.5) * wakeAtten * 0.34;
+          vec2 wakeDir = wakeVec / max(0.04, wakeDist);
+
+          float rainRipple = 0.0;
+          if (uRainIntensity > 0.04) {
+            vec2 rCell = floor(p * 1.9);
+            vec2 rLocal = fract(p * 1.9) - 0.5;
+            float rSeed = hash21(rCell);
+            float rPhase = fract(uTime * (0.9 + rSeed * 0.6) + rSeed * 6.28);
+            float rDist = length(rLocal);
+            float rRing = exp(-abs(rDist - rPhase * 0.46) * 26.0) * (1.0 - rPhase);
+            rainRipple = rRing * uRainIntensity * 0.24;
+          }
+
+          vec3 N = normalize(vec3(
+            (h0 - hx) * 1.9 + wakeDir.x * wakeSlope + rainRipple,
+            1.0,
+            (h0 - hz) * 1.9 + wakeDir.y * wakeSlope + rainRipple
+          ));
           vec3 V = normalize(cameraPosition - vWorldPos);
           vec3 R = reflect(-V, N);
 
@@ -5336,6 +5403,7 @@ export function createForestWorld(
       map: textures.rottingLogMap,
       normalMap: textures.rottingLogNormal,
       normalScale: new THREE.Vector2(1.45, 1.45),
+      roughnessMap: textures.rottingLogRoughness,
       aoMap: textures.rottingLogAo,
       aoMapIntensity: 0.82,
       roughness: 0.9,
@@ -5411,6 +5479,7 @@ export function createForestWorld(
       map: textures.birchBarkMap,
       normalMap: textures.birchBarkNormal,
       normalScale: new THREE.Vector2(1.35, 1.35),
+      roughnessMap: textures.birchBarkRoughness,
       aoMap: textures.birchBarkAo,
       aoMapIntensity: 0.72,
       roughness: 0.76,
@@ -5435,6 +5504,7 @@ export function createForestWorld(
       map: textures.rottingLogMap,
       normalMap: textures.rottingLogNormal,
       normalScale: new THREE.Vector2(1.2, 1.2),
+      roughnessMap: textures.rottingLogRoughness,
       aoMap: textures.rottingLogAo,
       aoMapIntensity: 0.75,
       roughness: 0.87,
@@ -5467,7 +5537,66 @@ export function createForestWorld(
     sz: number;
   }[] = [];
 
-  // 2. Central Rotting Log ("Коряга") + Recessed Pantry + Elder Uspokh's Overhang Branch
+  // Shared sculpted kidney polypore bracket-fungus geometry & material (Central Log, Old Stump & Great Anchors)
+  const capMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xe8d9be,
+      normalMap: textures.birchBarkNormal,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughnessMap: textures.birchBarkRoughness,
+      emissive: 0x241a0d,
+      emissiveIntensity: 0.16,
+      roughness: 0.62,
+      metalness: 0.02,
+    }),
+  );
+  const polyporeShape = new THREE.Shape();
+  polyporeShape.moveTo(-0.07, -0.04);
+  polyporeShape.bezierCurveTo(-0.26, 0.03, -0.34, 0.22, -0.19, 0.34);
+  polyporeShape.bezierCurveTo(-0.06, 0.41, 0.06, 0.41, 0.19, 0.34);
+  polyporeShape.bezierCurveTo(0.34, 0.22, 0.26, 0.03, 0.07, -0.04);
+  polyporeShape.closePath();
+  const rawPolyporeFan = new THREE.ExtrudeGeometry(polyporeShape, {
+    depth: 0.02,
+    bevelEnabled: true,
+    bevelThickness: 0.011,
+    bevelSize: 0.016,
+    bevelSegments: 2,
+    curveSegments: 12,
+  });
+  rawPolyporeFan.rotateX(Math.PI / 2);
+  const pFanPos = rawPolyporeFan.attributes.position;
+  for (let i = 0; i < pFanPos.count; i++) {
+    const px = pFanPos.getX(i);
+    const py = pFanPos.getY(i);
+    const pz = pFanPos.getZ(i);
+    const rad = Math.hypot(px, Math.max(0, pz));
+    const ruffAng = Math.atan2(px, Math.max(0.02, pz));
+    const edgeWave = Math.sin(ruffAng * 5.0) * 0.014 * Math.min(1, rad / 0.28);
+    const ringWave = Math.sin(rad * 22.0) * 0.008;
+    const taper = Math.max(0.45, 1.0 - rad * 1.15);
+    pFanPos.setY(i, py * taper + ringWave + edgeWave - rad * 0.09);
+  }
+  rawPolyporeFan.computeVertexNormals();
+  const rawPolyporeKeel = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.008, -0.055),
+      new THREE.Vector2(0.065, -0.04),
+      new THREE.Vector2(0.11, -0.01),
+      new THREE.Vector2(0.085, 0.01),
+    ],
+    10,
+  );
+  const polyporeShelfGeo = trackGeo(
+    bakeAndMergeParts([
+      { geo: rawPolyporeFan, pos: [0, 0.012, 0.02] },
+      { geo: rawPolyporeKeel, pos: [0, 0, 0.05], scale: [1.05, 1, 0.78] },
+    ]),
+  );
+  rawPolyporeFan.dispose();
+  rawPolyporeKeel.dispose();
+
+  // 2. Central Rotting Log ("Коряга") + Fractured Hollow Caps + Recessed Pantry + Elder Uspokh's Overhang Branch
   const logGroup = new THREE.Group();
   const logCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-4.2, groundHeightAt(-4.2, 1.0) + 0.52, 1.0),
@@ -5475,20 +5604,65 @@ export function createForestWorld(
     new THREE.Vector3(2.2, groundHeightAt(2.2, -0.2) + 0.72, -0.2),
     new THREE.Vector3(4.8, groundHeightAt(4.8, 0.4) + 0.42, 0.4),
   ]);
-  const mainLogGeo = trackGeo(new THREE.TubeGeometry(logCurve, 32, 0.84, 16, false));
+  const mainLogGeo = trackGeo(new THREE.TubeGeometry(logCurve, 40, 0.84, 20, false));
   const lPos = mainLogGeo.attributes.position;
+  const _logCenterPt = new THREE.Vector3();
+  const _logDir = new THREE.Vector3();
   for (let i = 0; i < lPos.count; i++) {
     const vx = lPos.getX(i);
     const vy = lPos.getY(i);
     const vz = lPos.getZ(i);
-    const gnarl = Math.sin(vx * 3.1 + vz * 4.2) * 0.045;
-    lPos.setY(i, vy + gnarl);
+    const tApprox = THREE.MathUtils.clamp((vx + 4.2) / 9.0, 0, 1);
+    logCurve.getPointAt(tApprox, _logCenterPt);
+    _logDir.set(0, vy - _logCenterPt.y, vz - _logCenterPt.z);
+    const ang = Math.atan2(_logDir.z, _logDir.y);
+    const furrow = Math.sin(ang * 9 + vx * 1.45) * 0.028 + Math.cos(ang * 5 - vx * 2.1) * 0.016;
+    const gnarl = Math.sin(vx * 3.1 + vz * 4.2) * 0.04;
+    lPos.setXYZ(i, vx, vy + gnarl + Math.cos(ang) * furrow, vz + Math.sin(ang) * furrow);
   }
   mainLogGeo.computeVertexNormals();
   const mainLog = new THREE.Mesh(mainLogGeo, logMat);
   mainLog.castShadow = !isSoftwareGl;
   mainLog.receiveShadow = !isSoftwareGl;
   logGroup.add(mainLog);
+
+  // Fractured hollow heartwood end-caps at both ends of mainLog so ends read as aged hollow timber
+  const logCapGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.01, -0.34),
+        new THREE.Vector2(0.32, -0.3),
+        new THREE.Vector2(0.5, -0.14),
+        new THREE.Vector2(0.56, 0.04),
+        new THREE.Vector2(0.76, 0.07),
+        new THREE.Vector2(0.84, 0.02),
+        new THREE.Vector2(0.82, -0.08),
+      ],
+      20,
+    ),
+  );
+  const logInnerCoreMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x221710,
+      map: textures.rottingLogMap,
+      normalMap: textures.rottingLogNormal,
+      roughness: 0.96,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+    }),
+  );
+  const _capUp = new THREE.Vector3(0, 1, 0);
+  for (const [endT, dirSign] of [
+    [0, -1],
+    [1, 1],
+  ] as const) {
+    const endPt = logCurve.getPointAt(endT);
+    const endTan = logCurve.getTangentAt(endT).multiplyScalar(dirSign).normalize();
+    const capMesh = new THREE.Mesh(logCapGeo, logInnerCoreMat);
+    capMesh.position.copy(endPt);
+    capMesh.quaternion.setFromUnitVectors(_capUp, endTan);
+    logGroup.add(capMesh);
+  }
 
   // Register overlapping cylindrical colliders along logCurve so spider cannot walk inside bark & can climb atop it
   for (let i = 0; i <= 12; i++) {
@@ -5537,6 +5711,35 @@ export function createForestWorld(
     });
   }
 
+  // Instanced bracket polypores embedded flush into the curved shaded flanks of the Central Log
+  const logPolyporeSpots: [number, number, number, number][] = [
+    [0.18, 1, 0.25, 0.72],
+    [0.24, 1, -0.08, 0.56],
+    [0.36, -1, 0.12, 0.68],
+    [0.44, 1, 0.32, 0.58],
+    [0.64, -1, 0.18, 0.66],
+    [0.72, 1, 0.06, 0.74],
+    [0.79, 1, 0.34, 0.54],
+    [0.86, -1, 0.28, 0.58],
+  ];
+  const logPolyporeInst = trackInst(new THREE.InstancedMesh(polyporeShelfGeo, capMat, logPolyporeSpots.length));
+  const logCapDummy = new THREE.Object3D();
+  for (let i = 0; i < logPolyporeSpots.length; i++) {
+    const [t, side, elevAng, s] = logPolyporeSpots[i];
+    const pt = logCurve.getPointAt(t);
+    const embedR = 0.72;
+    const fy = Math.sin(elevAng) * embedR;
+    const fz = Math.cos(elevAng) * embedR * side;
+    logCapDummy.position.set(pt.x, pt.y + fy, pt.z + fz);
+    logCapDummy.rotation.set(0.04 * side, side > 0 ? 0 : Math.PI, 0);
+    logCapDummy.scale.set(s * 1.08, s * 0.92, s * 0.88);
+    logCapDummy.updateMatrix();
+    logPolyporeInst.setMatrixAt(i, logCapDummy.matrix);
+  }
+  logPolyporeInst.castShadow = !isSoftwareGl;
+  logPolyporeInst.computeBoundingSphere();
+  logGroup.add(logPolyporeInst);
+
   // Elder Uspokh's natural arched root spur rising out of the log and dipping back into the bark
   const uspokhPerchCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-3.05, groundHeightAt(-3.05, 0.72) + 0.72, 0.72),
@@ -5545,7 +5748,7 @@ export function createForestWorld(
     new THREE.Vector3(-1.3, groundHeightAt(-1.3, 0.25) + 0.78, 0.25),
   ]);
   const uspokhBranch = new THREE.Mesh(
-    trackGeo(new THREE.TubeGeometry(uspokhPerchCurve, 16, 0.15, 9, false)),
+    trackGeo(createTaperedCurveTubeGeo(uspokhPerchCurve, 20, 0.175, 0.125, 10)),
     logMat,
   );
   uspokhBranch.castShadow = !isSoftwareGl;
@@ -5559,32 +5762,73 @@ export function createForestWorld(
   uspokh.shadowDisc.visible = false;
   scene.add(uspokh.root);
 
-  // Recessed Pantry hollow alcove behind amber cocoons + bark arch rim (pure PBR darkness)
+  // Sculpted Recessed Pantry hollow alcove behind silk-bound cocoons + root-arch jambs + wooden threshold
+  const rawPantryDome = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.01, -0.22),
+      new THREE.Vector2(0.28, -0.18),
+      new THREE.Vector2(0.42, -0.02),
+      new THREE.Vector2(0.46, 0.18),
+      new THREE.Vector2(0.41, 0.34),
+      new THREE.Vector2(0.01, 0.38),
+    ],
+    14,
+  );
+  rawPantryDome.rotateX(Math.PI / 2);
   const pantryVoid = new THREE.Mesh(
-    trackGeo(new THREE.SphereGeometry(0.36, 12, 10)),
+    trackGeo(rawPantryDome),
     trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x050404,
-        roughness: 1.0,
+        color: 0x070505,
+        roughness: 0.98,
         metalness: 0.0,
         envMapIntensity: 0,
+        side: THREE.DoubleSide,
       }),
     ),
   );
-  pantryVoid.scale.set(1.25, 0.85, 0.42);
-  pantryVoid.position.set(1.1, groundHeightAt(1.1, 0.62) + 0.22, 0.54);
+  pantryVoid.scale.set(1.18, 0.96, 0.85);
+  pantryVoid.position.set(1.1, groundHeightAt(1.1, 0.62) + 0.18, 0.64);
   logGroup.add(pantryVoid);
 
+  const pantrySillShape = new THREE.Shape();
+  pantrySillShape.moveTo(-0.56, -0.12);
+  pantrySillShape.quadraticCurveTo(0, -0.18, 0.56, -0.12);
+  pantrySillShape.lineTo(0.48, 0.14);
+  pantrySillShape.lineTo(-0.48, 0.14);
+  pantrySillShape.closePath();
+  const rawPantrySill = new THREE.ExtrudeGeometry(pantrySillShape, {
+    depth: 0.06,
+    bevelEnabled: true,
+    bevelThickness: 0.02,
+    bevelSize: 0.025,
+    bevelSegments: 2,
+  });
+  rawPantrySill.rotateX(Math.PI / 2);
+  const pantrySill = new THREE.Mesh(trackGeo(rawPantrySill), darkWoodMat);
+  pantrySill.position.set(1.1, groundHeightAt(1.1, 0.84) + 0.07, 0.84);
+  pantrySill.receiveShadow = !isSoftwareGl;
+  logGroup.add(pantrySill);
+
   const archCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.62, groundHeightAt(0.62, 0.82), 0.82),
-    new THREE.Vector3(0.85, groundHeightAt(0.85, 0.85) + 0.52, 0.85),
-    new THREE.Vector3(1.38, groundHeightAt(1.38, 0.85) + 0.48, 0.85),
-    new THREE.Vector3(1.58, groundHeightAt(1.58, 0.82), 0.82),
+    new THREE.Vector3(0.56, groundHeightAt(0.56, 0.84) - 0.04, 0.84),
+    new THREE.Vector3(0.76, groundHeightAt(0.76, 0.88) + 0.44, 0.88),
+    new THREE.Vector3(1.1, groundHeightAt(1.1, 0.9) + 0.58, 0.9),
+    new THREE.Vector3(1.44, groundHeightAt(1.44, 0.88) + 0.42, 0.88),
+    new THREE.Vector3(1.62, groundHeightAt(1.62, 0.84) - 0.04, 0.84),
   ]);
+  const archLeftRib = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.64, groundHeightAt(0.64, 0.78) - 0.04, 0.78),
+    new THREE.Vector3(0.82, groundHeightAt(0.82, 0.86) + 0.36, 0.86),
+    new THREE.Vector3(1.18, groundHeightAt(1.18, 0.88) + 0.52, 0.88),
+  ]);
+  const rawArchMain = createTaperedCurveTubeGeo(archCurve, 18, 0.12, 0.11, 8);
+  const rawArchSub = createTaperedCurveTubeGeo(archLeftRib, 12, 0.075, 0.045, 7);
   const archMesh = new THREE.Mesh(
-    trackGeo(new THREE.TubeGeometry(archCurve, 12, 0.11, 7, false)),
+    trackGeo(mergeSimpleGeometries([rawArchMain, rawArchSub])),
     logMat,
   );
+  archMesh.castShadow = !isSoftwareGl;
   logGroup.add(archMesh);
 
   // Gnarled exposed surface roots spreading from the fallen log into mossy humus (merged single draw call)
@@ -5604,7 +5848,7 @@ export function createForestWorld(
           new THREE.Vector3(mx, groundHeightAt(mx, mz) + 0.15, mz),
           new THREE.Vector3(rx2, groundHeightAt(rx2, rz2) - 0.08, rz2),
         ]);
-        return new THREE.TubeGeometry(rCurve, 10, 0.11, 7, false);
+        return createTaperedCurveTubeGeo(rCurve, 12, 0.135, 0.045, 8);
       }),
     ),
   );
@@ -5613,23 +5857,46 @@ export function createForestWorld(
   mergedLogRootsMesh.receiveShadow = !isSoftwareGl;
   logGroup.add(mergedLogRootsMesh);
 
+  // Sculpted silk-bound pantry cocoons (ribbed Lathe spindle + spiraled binding cord + Fresnel glow)
   const pantryCocoonMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xf0dfc2,
+      normalMap: textures.spiderLegBandNormal,
+      normalScale: new THREE.Vector2(0.45, 0.45),
       emissive: 0x8c5918,
       emissiveIntensity: 0.78,
-      roughness: 0.64,
+      roughness: 0.56,
     }),
   );
-  for (const offsetX of [-0.15, 0.13]) {
-    const cocoon = new THREE.Mesh(
-      trackGeo(new THREE.SphereGeometry(0.115, 12, 10)),
-      pantryCocoonMat,
-    );
-    cocoon.scale.set(0.85, 1.32, 0.85);
+  applyNocturnalFresnelShader(pantryCocoonMat, 0xffd89e, 2.2, 0.35, 'pantry_cocoon_fresnel');
+  const rawPantrySpindle = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.008, -0.15),
+      new THREE.Vector2(0.055, -0.11),
+      new THREE.Vector2(0.095, -0.05),
+      new THREE.Vector2(0.088, 0.0),
+      new THREE.Vector2(0.104, 0.05),
+      new THREE.Vector2(0.072, 0.11),
+      new THREE.Vector2(0.025, 0.15),
+      new THREE.Vector2(0.005, 0.165),
+    ],
+    14,
+  );
+  const pantryBindPts: THREE.Vector3[] = [];
+  for (let b = 0; b <= 16; b++) {
+    const bt = b / 16;
+    const bang = bt * Math.PI * 4.5;
+    const brad = 0.092 * Math.sin(bt * Math.PI * 0.85 + 0.25);
+    pantryBindPts.push(new THREE.Vector3(Math.cos(bang) * brad, -0.12 + bt * 0.24, Math.sin(bang) * brad));
+  }
+  const rawPantryBind = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pantryBindPts), 16, 0.012, 6, false);
+  const pantryCocoonGeo = trackGeo(mergeSimpleGeometries([rawPantrySpindle, rawPantryBind]));
+  for (const [ci, offsetX] of [-0.15, 0.13].entries()) {
+    const cocoon = new THREE.Mesh(pantryCocoonGeo, pantryCocoonMat);
+    cocoon.rotation.set(0.12, ci * 0.9, ci === 0 ? 0.18 : -0.16);
     cocoon.position.set(
       1.1 + offsetX,
-      groundHeightAt(1.1 + offsetX, 0.86) + 0.18,
+      groundHeightAt(1.1 + offsetX, 0.86) + 0.2,
       0.86,
     );
     logGroup.add(cocoon);
@@ -5775,19 +6042,33 @@ export function createForestWorld(
   // 4. Sculpted Photorealistic Hero Birches with Peeling Bark, Mossy Roots, Foliage & Solid Colliders
   const birchPeelMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xe6e4dc,
-      map: textures.birchBarkMap,
-      normalMap: textures.birchBarkNormal,
-      normalScale: new THREE.Vector2(0.95, 0.95),
-      roughness: 0.84,
+      color: 0xf4f0e6,
+      emissive: 0x26282e,
+      emissiveIntensity: 0.2,
+      roughness: 0.72,
+      metalness: 0.02,
       side: THREE.DoubleSide,
     }),
   );
 
-  const birchStripGeo = trackGeo(new THREE.PlaneGeometry(0.45, 0.24, 3, 1));
-  const birchPeelInst = trackInst(new THREE.InstancedMesh(birchStripGeo, birchPeelMat, 20));
-  const birchLeafClusterGeo = trackGeo(createCurvedFoliageClusterGeo(2.35));
-  const birchLeafInst = trackInst(new THREE.InstancedMesh(birchLeafClusterGeo, canopyMat, 24));
+  const birchStripGeo = new THREE.PlaneGeometry(0.48, 0.16, 6, 2);
+  {
+    const bpPos = birchStripGeo.attributes.position;
+    for (let i = 0; i < bpPos.count; i++) {
+      const bx = bpPos.getX(i);
+      const by = bpPos.getY(i);
+      const t = (bx + 0.24) / 0.48;
+      const curl = Math.pow(t, 1.75) * 0.12;
+      const wave = Math.sin(by * 22.0 + t * 5.0) * 0.015 * t;
+      const ragged = 1 - Math.abs(Math.sin(t * 7.2)) * 0.24;
+      bpPos.setXYZ(i, bx - curl * 0.35, by * ragged, curl + wave);
+    }
+    birchStripGeo.computeVertexNormals();
+    trackGeo(birchStripGeo);
+  }
+  const birchPeelInst = trackInst(new THREE.InstancedMesh(birchStripGeo, birchPeelMat, 28));
+  const birchLeafClusterGeo = trackGeo(createCurvedFoliageClusterGeo(2.55));
+  const birchLeafInst = trackInst(new THREE.InstancedMesh(birchLeafClusterGeo, canopyMat, 48));
   const birchDummy = new THREE.Object3D();
   const lodRocks: THREE.LOD[] = [];
   let peelIdx = 0;
@@ -5797,21 +6078,40 @@ export function createForestWorld(
     const hiGroup = new THREE.Group();
     const gy = groundHeightAt(bx, bz);
 
-    const trunkGeo = trackGeo(new THREE.CylinderGeometry(1.12, 1.62, 22, 20, 12));
+    const radialSegs = 24;
+    const heightSegs = 16;
+    const trunkGeo = trackGeo(new THREE.CylinderGeometry(1.06, 1.66, 22, radialSegs, heightSegs));
     const tPos = trunkGeo.attributes.position;
     for (let i = 0; i < tPos.count; i++) {
       const vx = tPos.getX(i);
       const vy = tPos.getY(i);
       const vz = tPos.getZ(i);
-      const flare = vy < -7.5 ? 1 + (-7.5 - vy) * 0.08 : 1.0;
-      const knot = Math.sin(vy * 1.4 + Math.atan2(vz, vx) * 3) * 0.045;
-      tPos.setXYZ(i, vx * flare + knot, vy, vz * flare + knot);
+      const ang = Math.atan2(vz, vx);
+      const rootFlute = vy < -6.8 ? Math.max(0, -6.8 - vy) * (0.095 + Math.cos(ang * 5) * 0.045) : 0;
+      const flare = 1 + rootFlute;
+      const barkWave = Math.sin(vy * 0.95 + ang * 3) * 0.045 + Math.cos(vy * 2.1 - ang * 2) * 0.02;
+      const gentleBendX = Math.sin(((vy + 11) / 22) * Math.PI) * 0.22 * (tiltZ >= 0 ? 1 : -1);
+      tPos.setXYZ(i, vx * flare + Math.cos(ang) * barkWave + gentleBendX, vy, vz * flare + Math.sin(ang) * barkWave);
     }
     trunkGeo.computeVertexNormals();
+    // Stitch normals along the cylinder UV seam so lighting wraps cleanly without a vertical crease
+    const tNorm = trunkGeo.attributes.normal;
+    const stride = radialSegs + 1;
+    for (let row = 0; row <= heightSegs; row++) {
+      const i0 = row * stride;
+      const i1 = i0 + radialSegs;
+      const nx = (tNorm.getX(i0) + tNorm.getX(i1)) * 0.5;
+      const ny = (tNorm.getY(i0) + tNorm.getY(i1)) * 0.5;
+      const nz = (tNorm.getZ(i0) + tNorm.getZ(i1)) * 0.5;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      tNorm.setXYZ(i0, nx / len, ny / len, nz / len);
+      tNorm.setXYZ(i1, nx / len, ny / len, nz / len);
+    }
+    tNorm.needsUpdate = true;
 
     const trunk = new THREE.Mesh(trunkGeo, birchMat);
     trunk.position.y = 10.5;
-    trunk.rotation.set(tiltX, 0, tiltZ);
+    trunk.rotation.set(tiltX, Math.PI, tiltZ);
     trunk.castShadow = !isSoftwareGl;
     trunk.receiveShadow = !isSoftwareGl;
     hiGroup.add(trunk);
@@ -5827,28 +6127,29 @@ export function createForestWorld(
       climbable: false,
     });
 
-    // Batch curling peeling birch bark strips across both hero birches into 1 InstancedMesh
-    for (let s = 0; s < 10; s++) {
-      const ang = (s / 10) * Math.PI * 2 + 0.3;
-      const sy = 1.4 + s * 0.85;
-      const rAtH = 1.52 - sy * 0.025;
+    // Batch curled papery birch bark peels across both hero birches into 1 InstancedMesh
+    for (let s = 0; s < 14; s++) {
+      const ang = (s / 14) * Math.PI * 2 + 0.3 + Math.sin(s * 2.7) * 0.22;
+      const sy = 1.15 + s * 0.68;
+      const rAtH = 1.56 - sy * 0.028;
       birchDummy.position.set(bx + Math.cos(ang) * rAtH, gy + sy, bz + Math.sin(ang) * rAtH);
-      birchDummy.rotation.set(0.14, -ang + Math.PI / 2 + 0.28, 0);
-      birchDummy.scale.setScalar(1);
+      birchDummy.rotation.set(0.12 + Math.sin(s * 1.9) * 0.16, -ang + Math.PI / 2 + 0.3, Math.cos(s * 1.3) * 0.12);
+      birchDummy.scale.setScalar(0.85 + (s % 3) * 0.18);
       birchDummy.updateMatrix();
       birchPeelInst.setMatrixAt(peelIdx++, birchDummy.matrix);
     }
 
-    // Merge flared buttress roots + spreading primary boughs per birch into 1 single draw call
+    // Merge tapered flared buttress roots + arched primary boughs + weeping side forks into 1 draw call
     const limbGeos: THREE.BufferGeometry[] = [];
     for (let r = 0; r < 5; r++) {
       const ang = (r / 5) * Math.PI * 2 + 0.4;
       const rootCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(Math.cos(ang) * 0.95, 1.35, Math.sin(ang) * 0.95),
-        new THREE.Vector3(Math.cos(ang) * 2.15, 0.44, Math.sin(ang) * 2.15),
-        new THREE.Vector3(Math.cos(ang) * 3.15, -0.22, Math.sin(ang) * 3.15),
+        new THREE.Vector3(Math.cos(ang) * 0.92, 1.55, Math.sin(ang) * 0.92),
+        new THREE.Vector3(Math.cos(ang) * 2.05, 0.56, Math.sin(ang) * 2.05),
+        new THREE.Vector3(Math.cos(ang + 0.12) * 3.05, 0.1, Math.sin(ang + 0.12) * 3.05),
+        new THREE.Vector3(Math.cos(ang + 0.18) * 3.65, -0.26, Math.sin(ang + 0.18) * 3.65),
       ]);
-      limbGeos.push(new THREE.TubeGeometry(rootCurve, 12, 0.32, 8, false));
+      limbGeos.push(createTaperedCurveTubeGeo(rootCurve, 12, 0.42, 0.1, 8));
 
       // Flat alpha-mapped moss plane clinging along buttress root & trunk base
       mossOverlayPlacements.push({
@@ -5875,29 +6176,57 @@ export function createForestWorld(
       });
     }
 
-    const boughDummy = new THREE.Object3D();
-    for (let b = 0; b < 4; b++) {
-      const bAng = (b / 4) * Math.PI * 2 + 0.45;
-      const bGeo = new THREE.CylinderGeometry(0.14, 0.34, 6.4, 10);
-      bGeo.translate(0, 3.2, 0);
-      bGeo.rotateZ(-0.82);
-      bGeo.rotateY(bAng);
-      bGeo.translate(tiltZ * -10, 10.6 + b * 1.35, tiltX * 10);
-      limbGeos.push(bGeo);
+    const baseShiftX = tiltZ * -10;
+    const baseShiftZ = tiltX * 10;
+    for (let b = 0; b < 5; b++) {
+      const bAng = (b / 5) * Math.PI * 2 + 0.35;
+      const startY = 9.4 + b * 1.15;
+      const cosB = Math.cos(bAng);
+      const sinB = Math.sin(bAng);
+      const reach = 5.4 + (b % 2) * 1.1;
+      const p0 = new THREE.Vector3(baseShiftX + cosB * 0.85, startY, baseShiftZ + sinB * 0.85);
+      const p1 = new THREE.Vector3(baseShiftX + cosB * (reach * 0.44), startY + 2.05, baseShiftZ + sinB * (reach * 0.44));
+      const p2 = new THREE.Vector3(baseShiftX + cosB * (reach * 0.82), startY + 3.05, baseShiftZ + sinB * (reach * 0.82));
+      const p3 = new THREE.Vector3(baseShiftX + cosB * reach, startY + 2.15, baseShiftZ + sinB * reach);
+      const boughCurve = new THREE.CatmullRomCurve3([p0, p1, p2, p3]);
+      limbGeos.push(createTaperedCurveTubeGeo(boughCurve, 12, 0.3, 0.075, 7));
 
-      for (let lf = 0; lf < 3; lf++) {
-        boughDummy.position.set(2.4 + lf * 1.15, 2.2 + lf * 0.65, lf % 2 === 0 ? 0.5 : -0.5);
-        boughDummy.rotation.set(-0.35 + lf * 0.25, lf * 1.1, 0.2);
-        const worldPos = boughDummy.position
-          .clone()
-          .applyAxisAngle(new THREE.Vector3(0, 1, 0), bAng)
-          .add(new THREE.Vector3(bx + tiltZ * -10, gy + 10.6 + b * 1.35, bz + tiltX * 10));
-        birchDummy.position.copy(worldPos);
-        birchDummy.rotation.set(-0.35 + lf * 0.25, bAng + lf * 1.1, 0.2);
-        birchDummy.scale.setScalar(1);
+      // Secondary weeping fork anchored cleanly onto boughCurve at t=0.58
+      const fOrigin = boughCurve.getPointAt(0.58);
+      const fSideAng = bAng + (b % 2 === 0 ? 0.58 : -0.58);
+      const fEnd = new THREE.Vector3(
+        fOrigin.x + Math.cos(fSideAng) * 2.4,
+        fOrigin.y - 0.65,
+        fOrigin.z + Math.sin(fSideAng) * 2.4,
+      );
+      const fMid = fOrigin.clone().lerp(fEnd, 0.5);
+      fMid.y += 0.65;
+      limbGeos.push(
+        createTaperedCurveTubeGeo(new THREE.CatmullRomCurve3([fOrigin, fMid, fEnd]), 8, 0.13, 0.04, 6),
+      );
+
+      // Primary & weeping foliage sprays along each bough (3 per bough = 15)
+      const ptMid = boughCurve.getPointAt(0.62);
+      const sprays = [ptMid, p3, fEnd];
+      for (let lf = 0; lf < sprays.length; lf++) {
+        birchDummy.position.set(bx + sprays[lf].x, gy + sprays[lf].y + (lf === 0 ? 0.5 : -0.1), bz + sprays[lf].z);
+        birchDummy.rotation.set(-0.22 + lf * 0.24, bAng + lf * 1.15, 0.14);
+        birchDummy.scale.setScalar(lf === 0 ? 1.16 : lf === 1 ? 1.02 : 0.88);
         birchDummy.updateMatrix();
         birchLeafInst.setMatrixAt(birchLeafIdx++, birchDummy.matrix);
       }
+    }
+
+    // 9 upper crown clusters per hero birch (24 total per tree, 48 across both)
+    for (let c = 0; c < 9; c++) {
+      const cAng = (c / 9) * Math.PI * 2 + 0.2;
+      const cRad = c < 3 ? 0.75 + c * 0.35 : 2.1 + (c % 3) * 0.75;
+      const cY = c < 3 ? 17.6 + c * 0.7 : 15.2 + (c % 3) * 0.9;
+      birchDummy.position.set(bx + baseShiftX + Math.cos(cAng) * cRad, gy + cY, bz + baseShiftZ + Math.sin(cAng) * cRad);
+      birchDummy.rotation.set(-0.18 + (c % 3) * 0.16, cAng, 0.12 - (c % 2) * 0.22);
+      birchDummy.scale.setScalar(c < 3 ? 1.28 : 1.08);
+      birchDummy.updateMatrix();
+      birchLeafInst.setMatrixAt(birchLeafIdx++, birchDummy.matrix);
     }
 
     const limbsMesh = new THREE.Mesh(trackGeo(mergeSimpleGeometries(limbGeos)), birchMat);
@@ -5926,26 +6255,66 @@ export function createForestWorld(
   birchLeafInst.computeBoundingSphere();
   scene.add(birchPeelInst, birchLeafInst);
 
-  // 5. Old Stump ("Старый Пень") with Root Buttresses, Polypore Fungi, Moss Skirt & Climbable Collider
+  // 5. Old Stump ("Старый Пень") with Sculpted Hollow Heartwood Basin, Gnarled Root Buttresses & Kidney Polypore Fungi
   const stumpGroup = new THREE.Group();
   const sy = groundHeightAt(-17.5, 2.0);
   stumpGroup.position.set(-17.5, sy, 2.0);
-  const stumpGeo = trackGeo(new THREE.CylinderGeometry(1.42, 1.98, 2.35, 18, 6));
+  const stumpGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(2.14, -0.22),
+        new THREE.Vector2(2.04, 0.08),
+        new THREE.Vector2(1.74, 0.56),
+        new THREE.Vector2(1.48, 1.15),
+        new THREE.Vector2(1.36, 1.68),
+        new THREE.Vector2(1.43, 2.18),
+        new THREE.Vector2(1.26, 2.22),
+        new THREE.Vector2(0.95, 2.02),
+        new THREE.Vector2(0.42, 1.9),
+        new THREE.Vector2(0.01, 1.88),
+      ],
+      28,
+    ),
+  );
   const sPos = stumpGeo.attributes.position;
   for (let i = 0; i < sPos.count; i++) {
     const vx = sPos.getX(i);
     const vy = sPos.getY(i);
     const vz = sPos.getZ(i);
     const ang = Math.atan2(vz, vx);
-    const flute = Math.sin(ang * 5) * 0.14 * (vy < 0 ? 1.5 : 0.45);
-    sPos.setXYZ(i, vx + Math.cos(ang) * flute, vy, vz + Math.sin(ang) * flute);
+    const rad = Math.hypot(vx, vz);
+    const rootMask = vy < 1.1 ? 1.0 - vy / 1.1 : 0.28;
+    const flute =
+      (Math.sin(ang * 6 + vy * 0.45) * 0.19 + Math.cos(ang * 3 - 0.6) * 0.09) *
+      (0.35 + rootMask * 1.15);
+    const rimChip = vy > 2.05 && rad > 1.0 ? Math.sin(ang * 7 + 0.4) * 0.075 : 0;
+    const dirLen = rad > 0.001 ? 1 / rad : 0;
+    sPos.setXYZ(i, vx + vx * dirLen * flute, vy + rimChip, vz + vz * dirLen * flute);
   }
   stumpGeo.computeVertexNormals();
   const stumpBody = new THREE.Mesh(stumpGeo, logMat);
-  stumpBody.position.y = 1.02;
   stumpBody.castShadow = !isSoftwareGl;
   stumpBody.receiveShadow = !isSoftwareGl;
   stumpGroup.add(stumpBody);
+
+  // 6 radiating gnarled anchor roots clutching the forest floor around Old Stump
+  const stumpRootGeos: THREE.BufferGeometry[] = [];
+  for (let r = 0; r < 6; r++) {
+    const ang = (r / 6) * Math.PI * 2 + 0.24;
+    const wx2 = -17.5 + Math.cos(ang) * 3.35;
+    const wz2 = 2.0 + Math.sin(ang) * 3.35;
+    const dyEnd = groundHeightAt(wx2, wz2) - sy;
+    const rootCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(Math.cos(ang) * 1.38, 0.86 + (r % 2) * 0.12, Math.sin(ang) * 1.38),
+      new THREE.Vector3(Math.cos(ang + 0.12) * 2.25, 0.34, Math.sin(ang + 0.12) * 2.25),
+      new THREE.Vector3(Math.cos(ang) * 3.35, dyEnd - 0.14, Math.sin(ang) * 3.35),
+    ]);
+    stumpRootGeos.push(createTaperedCurveTubeGeo(rootCurve, 14, 0.24, 0.065, 8));
+  }
+  const stumpRootsMesh = new THREE.Mesh(trackGeo(mergeSimpleGeometries(stumpRootGeos)), logMat);
+  stumpRootsMesh.castShadow = !isSoftwareGl;
+  stumpRootsMesh.receiveShadow = !isSoftwareGl;
+  stumpGroup.add(stumpRootsMesh);
 
   // Flat alpha-cutout moss overlays hugging Old Stump rim & bark flanks
   mossOverlayPlacements.push({
@@ -5974,26 +6343,21 @@ export function createForestWorld(
     });
   }
 
-  // Layered Polypore shelf fungi with textured bark-ring cap
-  const capMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xdccdb3,
-      map: textures.rottingLogMap,
-      normalMap: textures.rottingLogNormal,
-      normalScale: new THREE.Vector2(0.65, 0.65),
-      roughness: 0.7,
-    }),
-  );
-  const capGeo = trackGeo(new THREE.CylinderGeometry(0.42, 0.14, 0.11, 14));
-  const stumpCapInst = trackInst(new THREE.InstancedMesh(capGeo, capMat, 4));
+  // Layered sculpted Polypore shelf fungi tiers embedded tightly into Old Stump bark
+  const stumpCapInst = trackInst(new THREE.InstancedMesh(polyporeShelfGeo, capMat, 7));
   const capDummy = new THREE.Object3D();
-  for (let m = 0; m < 4; m++) {
-    capDummy.position.set(1.38, 0.55 + m * 0.4, (m - 1.5) * 0.42);
-    capDummy.rotation.set(0, 0, 0);
-    capDummy.scale.set(1.22, 1, 0.85);
+  for (let m = 0; m < 7; m++) {
+    const mAng = -0.52 + m * 0.34;
+    const h = 0.52 + m * 0.22;
+    const barkR = THREE.MathUtils.lerp(1.54, 1.24, Math.min(1, h / 1.8));
+    capDummy.position.set(Math.cos(mAng) * barkR, h, Math.sin(mAng) * barkR);
+    capDummy.rotation.set(0.03, -mAng + Math.PI * 0.5, 0);
+    const sc = 0.88 - (m % 3) * 0.14;
+    capDummy.scale.set(sc * 1.05, sc * 0.88, sc * 0.86);
     capDummy.updateMatrix();
     stumpCapInst.setMatrixAt(m, capDummy.matrix);
   }
+  stumpCapInst.castShadow = !isSoftwareGl;
   stumpCapInst.computeBoundingSphere();
   stumpGroup.add(stumpCapInst);
   scene.add(stumpGroup);
@@ -6250,6 +6614,7 @@ export function createForestWorld(
     0.52,
     false,
     true,
+    spiderBrushUniform,
   );
 
   const stemsPerZone = 16;
@@ -6268,7 +6633,16 @@ export function createForestWorld(
       roughness: 0.84,
     }),
   );
-  applyFoliageWindShader(stemMat, windTimeUniform, windStrengthUniform, windEnabledUniform, 0.28);
+  applyFoliageWindShader(
+    stemMat,
+    windTimeUniform,
+    windStrengthUniform,
+    windEnabledUniform,
+    0.28,
+    false,
+    false,
+    spiderBrushUniform,
+  );
 
   const stemInstances = trackInst(new THREE.InstancedMesh(stemGeo, stemMat, totalStems));
   const nettleLeafInstances = new THREE.InstancedMesh(nettleLeafGeo, nettleLeafMat, totalLeaves);
@@ -6348,6 +6722,7 @@ export function createForestWorld(
     0.58,
     false,
     true,
+    spiderBrushUniform,
   );
 
   const fernClusterCount = 30;
@@ -6409,7 +6784,16 @@ export function createForestWorld(
       side: THREE.DoubleSide,
     }),
   );
-  applyFoliageWindShader(grassMat, windTimeUniform, windStrengthUniform, windEnabledUniform, 0.64);
+  applyFoliageWindShader(
+    grassMat,
+    windTimeUniform,
+    windStrengthUniform,
+    windEnabledUniform,
+    0.64,
+    false,
+    false,
+    spiderBrushUniform,
+  );
   // Biome grass (strictly <= 30m) is instanced per active realm & streamed by ChunkTerrainManager.
 
   // 10. Woodland Clover & Wood-Sorrel Patches
@@ -6873,9 +7257,41 @@ export function createForestWorld(
   const anchorDewInst = new THREE.InstancedMesh(dewDropGeo, anchorDewMat, anchors.length);
   anchorDewInst.frustumCulled = false;
 
-  const budGeo = trackGeo(new THREE.ConeGeometry(0.024, 0.075, 6));
-  const anchorShelfGeo = trackGeo(new THREE.CylinderGeometry(0.18, 0.06, 0.055, 10));
-  const anchorMossCushionGeo = trackGeo(new THREE.SphereGeometry(0.32, 8, 6));
+  const budGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.008, -0.025),
+        new THREE.Vector2(0.024, -0.005),
+        new THREE.Vector2(0.032, 0.018),
+        new THREE.Vector2(0.024, 0.038),
+        new THREE.Vector2(0.028, 0.044),
+        new THREE.Vector2(0.014, 0.068),
+        new THREE.Vector2(0.002, 0.088),
+      ],
+      8,
+    ),
+  );
+  const anchorShelfGeo = polyporeShelfGeo;
+  const rawMossCushion = new THREE.SphereGeometry(0.34, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55);
+  const mcPos = rawMossCushion.attributes.position;
+  for (let i = 0; i < mcPos.count; i++) {
+    const mx = mcPos.getX(i);
+    const my = mcPos.getY(i);
+    const mz = mcPos.getZ(i);
+    const lobe = 1 + Math.sin(mx * 9.0 + mz * 7.5) * 0.14 + Math.cos(mz * 11.0) * 0.08;
+    mcPos.setXYZ(i, mx * lobe, my * (0.72 + lobe * 0.25), mz * lobe);
+  }
+  rawMossCushion.computeVertexNormals();
+  const anchorMossCushionGeo = trackGeo(rawMossCushion);
+  const twigBaseCollarTemplate = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.115, -0.05),
+      new THREE.Vector2(0.092, 0.015),
+      new THREE.Vector2(0.062, 0.08),
+      new THREE.Vector2(0.048, 0.15),
+    ],
+    8,
+  );
 
   const anchorBudPlacements: { x: number; y: number; z: number; rx: number; ry: number; rz: number }[] = [];
   const shelfFungiPlacements: { x: number; y: number; z: number; ry: number; sx: number; sy: number; sz: number }[] = [];
@@ -6889,8 +7305,9 @@ export function createForestWorld(
     const leanX = Math.sin(idx * 2.1) * 0.24;
     const leanZ = Math.cos(idx * 1.7) * 0.24;
     if (isHollowAnchor) {
+      const basePos = new THREE.Vector3(anchor.position.x + leanX * 0.8, gy - 0.08, anchor.position.z + leanZ * 0.8);
       const twigCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(anchor.position.x + leanX * 0.8, gy - 0.08, anchor.position.z + leanZ * 0.8),
+        basePos,
         new THREE.Vector3(
           anchor.position.x - leanX * 0.45,
           gy + (anchor.position.y - gy) * 0.55,
@@ -6898,23 +7315,33 @@ export function createForestWorld(
         ),
         topPos,
       ]);
-      mergedTwigGeos.push(
-        new THREE.TubeGeometry(twigCurve, 9, anchor.isGreatAnchor ? 0.078 : 0.048, 7, false),
-      );
-    }
+      const rStart = anchor.isGreatAnchor ? 0.105 : 0.066;
+      const rEnd = anchor.isGreatAnchor ? 0.068 : 0.042;
+      mergedTwigGeos.push(createTaperedCurveTubeGeo(twigCurve, 10, rStart, rEnd, 7));
 
-    if (isHollowAnchor) {
+      const collarClone = twigBaseCollarTemplate.clone();
+      const cs = anchor.isGreatAnchor ? 1.38 : 0.92;
+      collarClone.scale(cs, cs, cs);
+      collarClone.rotateY(idx * 0.9);
+      collarClone.translate(basePos.x, gy - 0.02, basePos.z);
+      mergedTwigGeos.push(collarClone);
+
       const forkEnd = new THREE.Vector3(
         anchor.position.x + Math.cos(idx * 1.9) * 0.28,
         anchor.position.y - 0.14,
         anchor.position.z + Math.sin(idx * 1.9) * 0.28,
       );
-      const forkMid = topPos.clone().lerp(
-        new THREE.Vector3(anchor.position.x, gy + (anchor.position.y - gy) * 0.5, anchor.position.z),
-        0.65,
-      );
+      const forkMid = twigCurve.getPointAt(0.66);
+      const forkArch = forkMid.clone().lerp(forkEnd, 0.5);
+      forkArch.y += 0.055;
       mergedTwigGeos.push(
-        new THREE.TubeGeometry(new THREE.LineCurve3(forkMid, forkEnd), 3, 0.025, 5, false),
+        createTaperedCurveTubeGeo(
+          new THREE.CatmullRomCurve3([forkMid, forkArch, forkEnd]),
+          6,
+          0.036,
+          0.017,
+          6,
+        ),
       );
 
       anchorBudPlacements.push(
@@ -6957,13 +7384,13 @@ export function createForestWorld(
       for (let f = 0; f < 3; f++) {
         const ang = idx * 1.3 + f * 1.8;
         shelfFungiPlacements.push({
-          x: anchor.position.x + Math.cos(ang) * 0.14,
+          x: anchor.position.x + Math.cos(ang) * 0.04,
           y: gy + 0.22 + f * 0.14,
-          z: anchor.position.z + Math.sin(ang) * 0.14,
-          ry: ang,
-          sx: 1.15 - f * 0.15,
-          sy: 1,
-          sz: 0.82,
+          z: anchor.position.z + Math.sin(ang) * 0.04,
+          ry: -ang + Math.PI * 0.5,
+          sx: 0.44 - f * 0.06,
+          sy: 0.48,
+          sz: 0.42,
         });
       }
     }
@@ -6972,7 +7399,8 @@ export function createForestWorld(
   if (anchorDewInst.instanceColor) anchorDewInst.instanceColor.needsUpdate = true;
   scene.add(anchorDewInst);
 
-  // Merge all static anchor twigs & fork shoots into a single batched mesh (34 -> 1 draw call)
+  // Merge all static anchor twigs, root collars & curved fork shoots into a single batched mesh
+  twigBaseCollarTemplate.dispose();
   const batchedTwigsMesh = new THREE.Mesh(
     trackGeo(mergeSimpleGeometries(mergedTwigGeos)),
     darkWoodMat,
@@ -7378,39 +7806,106 @@ export function createForestWorld(
     }
   }
   if (waystonePoints.length > 0) {
-    const waystoneRuneGeo = trackGeo(new THREE.TorusGeometry(0.18, 0.024, 6, 16));
-    waystoneRuneGeo.rotateX(Math.PI / 2);
+    // Sculpted Rune-Carved Menhir Stele with stepped plinth, rune recess belt & horned capstone
+    const waystoneBaseGeo = new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.01, -0.06),
+        new THREE.Vector2(0.42, -0.06),
+        new THREE.Vector2(0.44, 0.08),
+        new THREE.Vector2(0.35, 0.16),
+        new THREE.Vector2(0.32, 0.62),
+        new THREE.Vector2(0.25, 0.72),
+        new THREE.Vector2(0.3, 0.82),
+        new THREE.Vector2(0.24, 1.06),
+        new THREE.Vector2(0.14, 1.24),
+        new THREE.Vector2(0.01, 1.32),
+      ],
+      8,
+    );
+    const wsPos = waystoneBaseGeo.attributes.position;
+    for (let i = 0; i < wsPos.count; i++) {
+      const wx = wsPos.getX(i);
+      const wy = wsPos.getY(i);
+      const wz = wsPos.getZ(i);
+      const ang = Math.atan2(wz, wx);
+      const chisel = 1 + Math.sin(ang * 3 + wy * 1.6) * 0.11 + Math.cos(ang * 5) * 0.06;
+      const crownTilt = wy > 1.0 ? wx * 0.28 : 0;
+      wsPos.setXYZ(i, wx * chisel * 1.08, wy + crownTilt, wz * chisel * 0.82);
+    }
+    waystoneBaseGeo.computeVertexNormals();
+    trackGeo(waystoneBaseGeo);
+
+    const capShape = new THREE.Shape();
+    capShape.moveTo(-0.26, -0.04);
+    capShape.quadraticCurveTo(-0.28, 0.22, -0.14, 0.34);
+    capShape.quadraticCurveTo(0, 0.14, 0.14, 0.34);
+    capShape.quadraticCurveTo(0.28, 0.22, 0.26, -0.04);
+    capShape.closePath();
+    const rawCapExt = new THREE.ExtrudeGeometry(capShape, {
+      depth: 0.18,
+      bevelEnabled: true,
+      bevelThickness: 0.035,
+      bevelSize: 0.035,
+      bevelSegments: 2,
+    });
+    rawCapExt.translate(0, 0, -0.09);
+    const waystoneCapGeo = trackGeo(bakeAndMergeParts([{ geo: rawCapExt }]));
+    rawCapExt.dispose();
+
+    const rawRuneRing = new THREE.TorusGeometry(0.285, 0.022, 8, 20, Math.PI * 1.62);
+    rawRuneRing.rotateX(Math.PI / 2);
+    const rawSigilStud = new THREE.OctahedronGeometry(0.048, 0);
+    const waystoneRuneGeo = trackGeo(
+      bakeAndMergeParts([
+        { geo: rawRuneRing, rot: [0, 0.4, 0] },
+        { geo: rawSigilStud, pos: [0.3, 0, 0], scale: [0.85, 1.5, 0.85] },
+        { geo: rawSigilStud, pos: [-0.3, 0, 0], scale: [0.85, 1.5, 0.85] },
+        { geo: rawSigilStud, pos: [0, 0, 0.3], scale: [0.85, 1.5, 0.85] },
+        { geo: rawSigilStud, pos: [0, 0, -0.3], scale: [0.85, 1.5, 0.85] },
+      ]),
+    );
+    rawRuneRing.dispose();
+    rawSigilStud.dispose();
+
     const waystoneRuneMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        color: 0x9cf0ff,
+      new THREE.MeshStandardMaterial({
+        color: 0xccf8ff,
+        emissive: 0x70e8ff,
+        emissiveIntensity: 1.2,
+        roughness: 0.18,
+        metalness: 0.12,
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.9,
       }),
     );
-    const waystoneBaseInst = trackInst(new THREE.InstancedMesh(rockGeoA, nearRockMat, waystonePoints.length));
-    const waystoneCapInst = trackInst(new THREE.InstancedMesh(rockGeoB, rockMat, waystonePoints.length));
+    applyNocturnalFresnelShader(waystoneRuneMat, 0xb8f6ff, 2.2, 0.52, 'waystone_rune_fresnel');
+    const waystoneBaseInst = trackInst(new THREE.InstancedMesh(waystoneBaseGeo, nearRockMat, waystonePoints.length));
+    const waystoneCapInst = trackInst(new THREE.InstancedMesh(waystoneCapGeo, rockMat, waystonePoints.length));
     const waystoneRuneInst = trackInst(new THREE.InstancedMesh(waystoneRuneGeo, waystoneRuneMat, waystonePoints.length));
     for (let i = 0; i < waystonePoints.length; i++) {
       const wp = waystonePoints[i];
       const wy = groundHeightAt(wp.x, wp.z);
-      dummy.position.set(wp.x, wy + 0.36 * wp.scale, wp.z);
+      dummy.position.set(wp.x, wy - 0.02, wp.z);
       dummy.rotation.set(0.04, wp.yaw, -0.03);
-      dummy.scale.set(0.46 * wp.scale, 0.95 * wp.scale, 0.44 * wp.scale);
+      dummy.scale.setScalar(wp.scale);
       dummy.updateMatrix();
       waystoneBaseInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(wp.x, wy + 0.86 * wp.scale, wp.z);
-      dummy.rotation.set(-0.06, wp.yaw + 0.8, 0.05);
-      dummy.scale.set(0.32 * wp.scale, 0.38 * wp.scale, 0.3 * wp.scale);
+      dummy.position.set(wp.x, wy + 1.18 * wp.scale, wp.z);
+      dummy.rotation.set(-0.04, wp.yaw, 0.04);
+      dummy.scale.setScalar(wp.scale);
       dummy.updateMatrix();
       waystoneCapInst.setMatrixAt(i, dummy.matrix);
 
       dummy.position.set(wp.x, wy + 0.72 * wp.scale, wp.z);
-      dummy.rotation.set(0.05, wp.yaw, 0);
-      dummy.scale.setScalar(wp.scale * 1.05);
+      dummy.rotation.set(0.04, wp.yaw, -0.03);
+      dummy.scale.setScalar(wp.scale);
       dummy.updateMatrix();
       waystoneRuneInst.setMatrixAt(i, dummy.matrix);
     }
+    waystoneBaseInst.castShadow = !isSoftwareGl;
+    waystoneBaseInst.receiveShadow = !isSoftwareGl;
+    waystoneCapInst.castShadow = !isSoftwareGl;
     waystoneBaseInst.computeBoundingSphere();
     waystoneCapInst.computeBoundingSphere();
     waystoneRuneInst.computeBoundingSphere();
@@ -7419,7 +7914,7 @@ export function createForestWorld(
 
   // 12. Streamed Procedural Chunks & Biome Props (Trees, Rocks, Stumps, <=30m Grass)
   const makeOrganicTrunkGeo = (seed: number, bend: number): THREE.BufferGeometry => {
-    const g = new THREE.CylinderGeometry(0.32, 0.88, 22, 9, 6);
+    const g = new THREE.CylinderGeometry(0.3, 0.9, 22, 10, 8);
     g.translate(0, 11, 0);
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
@@ -7427,17 +7922,44 @@ export function createForestWorld(
       const vy = p.getY(i);
       const vz = p.getZ(i);
       const h = vy / 22;
+      const ang = Math.atan2(vz, vx);
+      const baseFlare = h < 0.14 ? 1 + (0.14 - h) * (1.85 + Math.cos(ang * 4) * 0.55) : 1;
       const swayX = Math.sin(h * Math.PI * 1.4 + seed) * bend;
       const swayZ = Math.cos(h * Math.PI * 1.1 + seed) * bend * 0.7;
-      p.setXYZ(i, vx + swayX, vy, vz + swayZ);
+      p.setXYZ(i, vx * baseFlare + swayX, vy, vz * baseFlare + swayZ);
     }
     g.computeVertexNormals();
     return g;
   };
   const procTrunkGeo = trackGeo(makeOrganicTrunkGeo(0.8, 0.65));
-  const canopyCrownGeo = trackGeo(createCurvedFoliageClusterGeo(4.2));
-  const procStumpGeo = trackGeo(new THREE.CylinderGeometry(0.45, 0.72, 0.95, 9, 2));
-  procStumpGeo.translate(0, 0.44, 0);
+  const canopyCrownGeo = trackGeo(createCurvedFoliageClusterGeo(4.4));
+  const procStumpGeo = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.01, -0.04),
+      new THREE.Vector2(0.82, -0.04),
+      new THREE.Vector2(0.72, 0.16),
+      new THREE.Vector2(0.54, 0.42),
+      new THREE.Vector2(0.46, 0.88),
+      new THREE.Vector2(0.5, 0.94),
+      new THREE.Vector2(0.34, 0.9),
+      new THREE.Vector2(0.24, 0.68),
+      new THREE.Vector2(0.01, 0.64),
+    ],
+    10,
+  );
+  {
+    const psPos = procStumpGeo.attributes.position;
+    for (let i = 0; i < psPos.count; i++) {
+      const px = psPos.getX(i);
+      const py = psPos.getY(i);
+      const pz = psPos.getZ(i);
+      const ang = Math.atan2(pz, px);
+      const lobe = py < 0.5 ? 1 + Math.cos(ang * 4) * 0.14 * (1 - py * 1.6) : 1 + Math.sin(ang * 5) * 0.05;
+      psPos.setXYZ(i, px * lobe, py, pz * lobe);
+    }
+    procStumpGeo.computeVertexNormals();
+    trackGeo(procStumpGeo);
+  }
 
   const terrainManager = new ChunkTerrainManager(
     scene,
@@ -7499,6 +8021,7 @@ export function createForestWorld(
   // Volumetric nocturnal mist hovering over the left pond, gently illuminated by green fireflies
   const pondMistUniforms = {
     uTime: { value: 0 },
+    uWindStrength: { value: 0.18 },
     uFogColor: { value: new THREE.Color(0x070d18) },
     uFogDensity: { value: 0.022 },
     uFireflyPos: { value: pondFireflyPositions },
@@ -7533,6 +8056,7 @@ export function createForestWorld(
       `,
       fragmentShader: /* glsl */ `
         uniform float uTime;
+        uniform float uWindStrength;
         uniform vec3 uFogColor;
         uniform float uFogDensity;
         uniform vec3 uFireflyPos[3];
@@ -7563,8 +8087,9 @@ export function createForestWorld(
           float edgeMask = smoothstep(1.0, 0.16, radial);
           vec3 V = normalize(cameraPosition - vWorldPos);
           float angleFade = pow(abs(dot(normalize(vWorldNormal), V)), 1.2);
-          float driftA = vnoise(vWorldPos.xz * 0.42 + vec2(uTime * 0.11, uTime * 0.07));
-          float driftB = vnoise(vWorldPos.xz * 0.92 - vec2(uTime * 0.16, -uTime * 0.09));
+          float mistDrift = 1.0 + uWindStrength * 2.15;
+          float driftA = vnoise(vWorldPos.xz * 0.42 + vec2(uTime * 0.11 * mistDrift, uTime * 0.07));
+          float driftB = vnoise(vWorldPos.xz * 0.92 - vec2(uTime * 0.16 * mistDrift, -uTime * 0.09));
           float density = edgeMask * angleFade * (0.42 + driftA * 0.38 + driftB * 0.2);
 
           vec3 baseMist = vec3(0.19, 0.34, 0.55);
@@ -7764,35 +8289,107 @@ export function createForestWorld(
   windStreaksInst.frustumCulled = false;
   scene.add(windStreaksInst);
 
-  // 14. Interactive Bioluminescent Moon-Buds (6 reactive lunar flora clusters)
-  const budPetalGeo = trackGeo(
-    new THREE.LatheGeometry(
-      [
-        new THREE.Vector2(0.01, -0.02),
-        new THREE.Vector2(0.08, 0.04),
-        new THREE.Vector2(0.21, 0.14),
-        new THREE.Vector2(0.24, 0.28),
-        new THREE.Vector2(0.18, 0.36),
-        new THREE.Vector2(0.11, 0.25),
-      ],
-      8,
-    ),
+  // 14. Interactive Bioluminescent Moon-Buds (6 sculpted 6-petal lunar lotus calyces & stamen nectar lanterns)
+  const rawBudCup = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.01, -0.08),
+      new THREE.Vector2(0.11, -0.06),
+      new THREE.Vector2(0.14, 0.01),
+      new THREE.Vector2(0.09, 0.08),
+      new THREE.Vector2(0.02, 0.05),
+    ],
+    12,
   );
+  const sepalShape = new THREE.Shape();
+  sepalShape.moveTo(0, 0);
+  sepalShape.bezierCurveTo(-0.095, 0.07, -0.115, 0.22, -0.05, 0.33);
+  sepalShape.quadraticCurveTo(0, 0.39, 0, 0.42);
+  sepalShape.quadraticCurveTo(0, 0.39, 0.05, 0.33);
+  sepalShape.bezierCurveTo(0.115, 0.22, 0.095, 0.07, 0, 0);
+  const rawSepal = new THREE.ExtrudeGeometry(sepalShape, {
+    depth: 0.018,
+    bevelEnabled: true,
+    bevelThickness: 0.008,
+    bevelSize: 0.01,
+    bevelSegments: 2,
+    curveSegments: 8,
+  });
+  rawSepal.translate(0, 0, -0.009);
+  const spPos = rawSepal.attributes.position;
+  for (let i = 0; i < spPos.count; i++) {
+    const sy = spPos.getY(i);
+    const sx = spPos.getX(i);
+    const sz = spPos.getZ(i);
+    const t = THREE.MathUtils.clamp(sy / 0.42, 0, 1);
+    const cupCurl = Math.sin(t * Math.PI * 0.92) * 0.095 - (1 - t) * 0.02;
+    const tipFlare = t > 0.72 ? -(t - 0.72) * 0.28 : 0;
+    const ribCup = sx * sx * 3.8;
+    spPos.setXYZ(i, sx, sy, sz + cupCurl + tipFlare + ribCup);
+  }
+  rawSepal.computeVertexNormals();
+  const budParts: BakePart[] = [{ geo: rawBudCup, pos: [0, 0.01, 0] }];
+  for (let p = 0; p < 6; p++) {
+    const pAng = (p / 6) * Math.PI * 2;
+    const isOuter = p % 2 === 0;
+    const rOff = isOuter ? 0.088 : 0.068;
+    const tilt = isOuter ? 0.46 : 0.26;
+    budParts.push({
+      geo: rawSepal,
+      pos: [Math.sin(pAng) * rOff, 0.02, Math.cos(pAng) * rOff],
+      rot: [tilt, pAng, 0],
+      scale: isOuter ? [1.05, 1.0, 1.0] : [0.88, 0.92, 0.9],
+    });
+  }
+  const budPetalGeo = trackGeo(bakeAndMergeParts(budParts));
+  rawBudCup.dispose();
+  rawSepal.dispose();
+
   const budCalyxMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x264459,
-      roughness: 0.42,
+      roughness: 0.4,
       metalness: 0.08,
       emissive: 0x0b2a36,
       emissiveIntensity: 0.45,
       side: THREE.DoubleSide,
     }),
   );
-  applyNocturnalFresnelShader(budCalyxMat, 0x7ceeff, 2.3, 0.42, 'moon-bud-calyx-fresnel');
+  applyNocturnalFresnelShader(budCalyxMat, 0x7ceeff, 2.3, 0.44, 'moon-bud-calyx-fresnel');
   const moonBudCalyxInst = new THREE.InstancedMesh(budPetalGeo, budCalyxMat, MOON_BUD_SPOTS.length);
   moonBudCalyxInst.castShadow = !isSoftwareGl;
 
-  const budCoreGeo = trackGeo(new THREE.OctahedronGeometry(0.13, 1));
+  const rawNectarDrop = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.004, -0.14),
+      new THREE.Vector2(0.075, -0.07),
+      new THREE.Vector2(0.12, 0.0),
+      new THREE.Vector2(0.082, 0.08),
+      new THREE.Vector2(0.025, 0.14),
+      new THREE.Vector2(0.003, 0.175),
+    ],
+    12,
+  );
+  const rawNectarRing = new THREE.TorusGeometry(0.135, 0.014, 6, 18);
+  rawNectarRing.rotateX(Math.PI / 2);
+  const stamenCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.03, -0.06, 0),
+    new THREE.Vector3(0.11, 0.04, 0),
+    new THREE.Vector3(0.05, 0.15, 0),
+  ]);
+  const rawStamen = createTaperedCurveTubeGeo(stamenCurve, 8, 0.013, 0.006, 5);
+  const budCoreGeo = trackGeo(
+    bakeAndMergeParts([
+      { geo: rawNectarDrop },
+      { geo: rawNectarRing, rot: [0.22, 0, 0.15] },
+      { geo: rawStamen, rot: [0, 0, 0] },
+      { geo: rawStamen, rot: [0, (Math.PI * 2) / 3, 0] },
+      { geo: rawStamen, rot: [0, (Math.PI * 4) / 3, 0] },
+    ]),
+  );
+  rawNectarDrop.dispose();
+  rawNectarRing.dispose();
+  rawStamen.dispose();
+
   const budGlowMat = trackMat(
     new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
@@ -7999,57 +8596,270 @@ export function createForestWorld(
   scene.add(rootCacheBarkInst, rootCacheAmberInst);
 
   // 15b. Outer-Glade Forgotten Moth Silk Cocoons ("Голоса забытых мотыльков")
-  const cocoonShellGeo = trackGeo(new THREE.SphereGeometry(0.28, 12, 10));
-  cocoonShellGeo.scale(0.86, 1.48, 0.86);
+  const rawCocoonBody = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.008, -0.36),
+      new THREE.Vector2(0.085, -0.29),
+      new THREE.Vector2(0.195, -0.17),
+      new THREE.Vector2(0.245, -0.02),
+      new THREE.Vector2(0.232, 0.14),
+      new THREE.Vector2(0.155, 0.27),
+      new THREE.Vector2(0.068, 0.35),
+      new THREE.Vector2(0.014, 0.39),
+    ],
+    18,
+  );
+  const cBodyPos = rawCocoonBody.attributes.position;
+  for (let i = 0; i < cBodyPos.count; i++) {
+    const vx = cBodyPos.getX(i);
+    const vy = cBodyPos.getY(i);
+    const vz = cBodyPos.getZ(i);
+    const rad = Math.hypot(vx, vz);
+    if (rad > 0.015) {
+      const ang = Math.atan2(vz, vx);
+      const wrapRib = 1.0 + Math.sin(vy * 32.0 + ang * 2.0) * 0.045 + Math.cos(ang * 5.0) * 0.02;
+      cBodyPos.setXYZ(i, vx * wrapRib, vy, vz * wrapRib);
+    }
+  }
+  rawCocoonBody.computeVertexNormals();
+
+  const rawCocoonCap = new THREE.TorusGeometry(0.064, 0.02, 7, 14);
+  const cocoonShellParts: {
+    geo: THREE.BufferGeometry;
+    pos?: [number, number, number];
+    rot?: [number, number, number];
+  }[] = [
+    { geo: rawCocoonBody },
+    { geo: rawCocoonCap, pos: [0, 0.355, 0], rot: [Math.PI / 2, 0, 0] },
+  ];
+  const cocoonTempGeos: THREE.BufferGeometry[] = [rawCocoonBody, rawCocoonCap];
+  const cocoonRadAtY = (y: number): number => {
+    const t = THREE.MathUtils.clamp((y + 0.36) / 0.75, 0, 1);
+    return Math.sin(t * Math.PI) * 0.242 + 0.022;
+  };
+  for (let bIdx = 0; bIdx < 3; bIdx++) {
+    const dir = bIdx === 1 ? -1 : 1;
+    const baseTheta = (bIdx * Math.PI * 2) / 3;
+    const pts: THREE.Vector3[] = [];
+    for (let s = 0; s <= 16; s++) {
+      const f = s / 16;
+      const py = THREE.MathUtils.lerp(-0.33, 0.34, f);
+      const ang = baseTheta + dir * f * Math.PI * 2.35;
+      const rr = cocoonRadAtY(py) + 0.011;
+      pts.push(new THREE.Vector3(Math.cos(ang) * rr, py, Math.sin(ang) * rr));
+    }
+    const bandGeo = createTaperedCurveTubeGeo(new THREE.CatmullRomCurve3(pts), 22, 0.018, 0.014, 6);
+    cocoonTempGeos.push(bandGeo);
+    cocoonShellParts.push({ geo: bandGeo });
+  }
+  const cocoonShellGeo = trackGeo(bakeAndMergeParts(cocoonShellParts));
+  for (let gi = 0; gi < cocoonTempGeos.length; gi++) cocoonTempGeos[gi].dispose();
+
   const cocoonShellMat = trackMat(
     new THREE.MeshPhysicalMaterial({
-      color: 0xd4e2f8,
+      color: 0xd9e8ff,
       emissive: 0x3b659e,
       emissiveIntensity: 0.48,
-      roughness: 0.38,
-      clearcoat: 0.6,
+      normalMap: textures.spiderLegBandNormal,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: textures.spiderChitinRoughness,
+      roughness: 0.32,
+      metalness: 0.04,
+      clearcoat: 0.72,
+      clearcoatRoughness: 0.16,
+      sheen: 0.85,
+      sheenColor: new THREE.Color(0xdaf6ff),
+      iridescence: 0.46,
+      iridescenceIOR: 1.33,
       transparent: true,
-      opacity: 0.86,
+      opacity: 0.84,
     }),
   );
+  applyNocturnalFresnelShader(cocoonShellMat, 0x8ae8ff, 2.15, 0.56, 'moth_cocoon_shell');
   const mothCocoonShellInst = new THREE.InstancedMesh(
     cocoonShellGeo,
     cocoonShellMat,
     MOTH_COCOON_SPOTS.length,
   );
-  const cocoonCoreGeo = trackGeo(new THREE.OctahedronGeometry(0.14, 1));
+  mothCocoonShellInst.castShadow = !isSoftwareGl;
+
+  // Inner luminous moth chrysalis with folded crescent wings, antennae & astral halo
+  const rawChrysalisBody = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.0, -0.17),
+      new THREE.Vector2(0.048, -0.09),
+      new THREE.Vector2(0.072, 0.0),
+      new THREE.Vector2(0.056, 0.095),
+      new THREE.Vector2(0.028, 0.145),
+      new THREE.Vector2(0.0, 0.165),
+    ],
+    8,
+  );
+  const mothWingShape = new THREE.Shape();
+  mothWingShape.moveTo(0, 0.09);
+  mothWingShape.quadraticCurveTo(0.11, 0.12, 0.125, 0.01);
+  mothWingShape.quadraticCurveTo(0.105, -0.11, 0.025, -0.145);
+  mothWingShape.quadraticCurveTo(0.045, -0.03, 0, 0.09);
+  const rawChrysalisWing = new THREE.ExtrudeGeometry(mothWingShape, {
+    depth: 0.014,
+    bevelEnabled: true,
+    bevelThickness: 0.006,
+    bevelSize: 0.006,
+    bevelSegments: 2,
+  });
+  rawChrysalisWing.center();
+  const rawChrysalisHalo = new THREE.TorusGeometry(0.135, 0.01, 6, 18);
+  const rawAntL = createTaperedCurveTubeGeo(
+    new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.016, 0.13, 0.02),
+      new THREE.Vector3(-0.055, 0.19, 0.045),
+      new THREE.Vector3(-0.085, 0.225, 0.02),
+    ]),
+    8,
+    0.01,
+    0.004,
+    5,
+  );
+  const rawAntR = createTaperedCurveTubeGeo(
+    new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.016, 0.13, 0.02),
+      new THREE.Vector3(0.055, 0.19, 0.045),
+      new THREE.Vector3(0.085, 0.225, 0.02),
+    ]),
+    8,
+    0.01,
+    0.004,
+    5,
+  );
+  const cocoonCoreGeo = trackGeo(
+    bakeAndMergeParts([
+      { geo: rawChrysalisBody },
+      { geo: rawChrysalisWing, pos: [-0.078, -0.01, -0.012], rot: [0.12, 0.42, 0.12] },
+      { geo: rawChrysalisWing, pos: [0.078, -0.01, -0.012], rot: [0.12, Math.PI - 0.42, 0.12] },
+      { geo: rawChrysalisHalo, rot: [Math.PI / 2 - 0.28, 0.22, 0] },
+      { geo: rawAntL },
+      { geo: rawAntR },
+    ]),
+  );
+  rawChrysalisBody.dispose();
+  rawChrysalisWing.dispose();
+  rawChrysalisHalo.dispose();
+  rawAntL.dispose();
+  rawAntR.dispose();
+
   const cocoonCoreMat = trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
-      emissive: 0xa2f5ff,
-      emissiveIntensity: 1.45,
-      roughness: 0.2,
+      emissive: 0x9cefff,
+      emissiveIntensity: 1.5,
+      roughness: 0.16,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.1,
     }),
   );
+  applyNocturnalFresnelShader(cocoonCoreMat, 0xd8fbff, 1.9, 0.62, 'moth_cocoon_core');
   const mothCocoonCoreInst = new THREE.InstancedMesh(
     cocoonCoreGeo,
     cocoonCoreMat,
     MOTH_COCOON_SPOTS.length,
   );
+
+  // Grounded arched birch-twig cradles holding a silk suspension filament above each cocoon
+  const rawCradleStem = createTaperedCurveTubeGeo(
+    new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.38, -0.08, 0.04),
+      new THREE.Vector3(0.42, 0.36, -0.02),
+      new THREE.Vector3(0.3, 0.78, -0.03),
+      new THREE.Vector3(0.06, 0.96, 0.0),
+      new THREE.Vector3(-0.08, 0.95, 0.02),
+    ]),
+    16,
+    0.056,
+    0.018,
+    7,
+  );
+  const rawCradleFork = createTaperedCurveTubeGeo(
+    new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.28, 0.74, -0.02),
+      new THREE.Vector3(0.36, 0.92, -0.14),
+      new THREE.Vector3(0.41, 1.06, -0.2),
+    ]),
+    8,
+    0.028,
+    0.008,
+    5,
+  );
+  const rawCradleRoot = createTaperedCurveTubeGeo(
+    new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.38, -0.02, 0.04),
+      new THREE.Vector3(0.52, -0.06, 0.18),
+      new THREE.Vector3(0.64, -0.1, 0.24),
+    ]),
+    6,
+    0.042,
+    0.016,
+    5,
+  );
+  const rawCradleSilk = new THREE.CylinderGeometry(0.011, 0.011, 0.25, 5);
+  const cradleGeo = trackGeo(
+    bakeAndMergeParts([
+      { geo: rawCradleStem },
+      { geo: rawCradleFork },
+      { geo: rawCradleRoot },
+      { geo: rawCradleSilk, pos: [0, 0.82, 0] },
+    ]),
+  );
+  rawCradleStem.dispose();
+  rawCradleFork.dispose();
+  rawCradleRoot.dispose();
+  rawCradleSilk.dispose();
+
+  const cradleMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x84725d,
+      map: textures.rottingLogMap,
+      normalMap: textures.rottingLogNormal,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughnessMap: textures.rottingLogRoughness,
+      roughness: 0.82,
+      metalness: 0.04,
+      emissive: 0x16242a,
+      emissiveIntensity: 0.22,
+    }),
+  );
+  applyNocturnalFresnelShader(cradleMat, 0x89c4d8, 2.6, 0.28, 'moth_cocoon_cradle');
+  const mothCocoonCradleInst = trackInst(
+    new THREE.InstancedMesh(cradleGeo, cradleMat, MOTH_COCOON_SPOTS.length),
+  );
+  mothCocoonCradleInst.castShadow = !isSoftwareGl;
+  mothCocoonCradleInst.receiveShadow = true;
+
   MOTH_COCOON_SPOTS.forEach((spot, idx) => {
     const my = groundHeightAt(spot.x, spot.z);
-    dummy.position.set(spot.x, my + 0.42, spot.z);
-    dummy.rotation.set(0.12, idx * 1.1, 0.08);
+    dummy.position.set(spot.x, my, spot.z);
+    dummy.rotation.set(0, idx * 1.55 + 0.4, 0);
+    dummy.scale.setScalar(1.0);
+    dummy.updateMatrix();
+    mothCocoonCradleInst.setMatrixAt(idx, dummy.matrix);
+
+    dummy.position.set(spot.x, my + 0.38, spot.z);
+    dummy.rotation.set(0.18, idx * 1.1, 0.08);
     dummy.scale.setScalar(1.0);
     dummy.updateMatrix();
     mothCocoonShellInst.setMatrixAt(idx, dummy.matrix);
 
-    dummy.position.set(spot.x, my + 0.44, spot.z);
+    dummy.position.set(spot.x, my + 0.38, spot.z);
     dummy.rotation.set(0, idx * 0.8, 0);
     dummy.scale.setScalar(1.0);
     dummy.updateMatrix();
     mothCocoonCoreInst.setMatrixAt(idx, dummy.matrix);
     mothCocoonCoreInst.setColorAt(idx, new THREE.Color(0x9eefff));
   });
+  mothCocoonCradleInst.computeBoundingSphere();
   mothCocoonShellInst.computeBoundingSphere();
   mothCocoonCoreInst.computeBoundingSphere();
   if (mothCocoonCoreInst.instanceColor) mothCocoonCoreInst.instanceColor.needsUpdate = true;
-  scene.add(mothCocoonShellInst, mothCocoonCoreInst);
+  scene.add(mothCocoonCradleInst, mothCocoonShellInst, mothCocoonCoreInst);
 
   const sharedPersistentObjects = new Set<THREE.Object3D>([
     terrainManager.group,
@@ -8094,52 +8904,405 @@ export function createForestWorld(
     winterGroup,
   );
 
-  // Fields Vista: Old Windmill, Blades, Deep Ditch rim, Verzil Boot Shadows, 4 Field Shards, Mower Boss
+  // Fields Vista: Old Timber Windmill, Lattice Canvas Sails, Terrain-Hugging Staked Ditch Rim
   const millBaseMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x6b5a48,
+      color: 0x73604b,
       map: textures.rottingLogMap,
-      roughness: 0.86,
+      normalMap: textures.rottingLogNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: textures.rottingLogRoughness,
+      roughness: 0.84,
       metalness: 0.04,
     }),
   );
-  const millTower = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(1.15, 1.65, 5.2, 8)), millBaseMat);
-  const millY = groundHeightAt(3.4, -17.5, 'fields');
-  millTower.position.set(3.4, millY + 2.5, -17.5);
-  fieldsGroup.add(millTower);
+  applyNocturnalFresnelShader(millBaseMat, 0x8bb6db, 2.8, 0.24, 'fields_mill_timber');
 
-  const windmillBlades = new THREE.Group();
-  windmillBlades.position.set(3.4, millY + 3.9, -15.95);
-  const bladeGeo = trackGeo(new THREE.BoxGeometry(0.32, 3.6, 0.08));
-  const sailMat = trackMat(
+  const millStoneMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xd9e8f5,
-      emissive: 0x3b638f,
-      emissiveIntensity: 0.25,
-      roughness: 0.55,
-      transparent: true,
-      opacity: 0.85,
+      color: 0x484f59,
+      map: textures.rockMap,
+      normalMap: textures.rockNormal,
+      normalScale: new THREE.Vector2(0.95, 0.95),
+      roughnessMap: textures.rockRoughness,
+      roughness: 0.9,
+      metalness: 0.06,
     }),
   );
+  const millRoofMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x3b3532,
+      map: textures.pineBarkMap,
+      normalMap: textures.pineBarkNormal,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughness: 0.86,
+      metalness: 0.05,
+    }),
+  );
+  const millWindowGlowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffe4ad,
+      emissive: 0xffb347,
+      emissiveIntensity: 1.35,
+      roughness: 0.24,
+    }),
+  );
+
+  // Tapered timber smock-mill body with horizontal girth beams (parented at ground millY)
+  const millBodyGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(1.56, 0.65),
+        new THREE.Vector2(1.48, 1.55),
+        new THREE.Vector2(1.36, 2.55),
+        new THREE.Vector2(1.24, 3.35),
+        new THREE.Vector2(1.16, 3.68),
+        new THREE.Vector2(1.28, 3.78),
+        new THREE.Vector2(1.24, 3.92),
+      ],
+      10,
+    ),
+  );
+  const mbUv = millBodyGeo.attributes.uv;
+  for (let i = 0; i < mbUv.count; i++) {
+    mbUv.setXY(i, mbUv.getX(i) * 3.0, mbUv.getY(i) * 2.5);
+  }
+  const millTower = new THREE.Mesh(millBodyGeo, millBaseMat);
+  const millY = groundHeightAt(3.4, -17.5, 'fields');
+  millTower.position.set(3.4, millY, -17.5);
+  millTower.castShadow = !isSoftwareGl;
+  millTower.receiveShadow = true;
+
+  // Stepped fieldstone masonry plinth rooted into earth
+  const millPlinthGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(1.94, -0.35),
+        new THREE.Vector2(1.88, 0.08),
+        new THREE.Vector2(1.74, 0.36),
+        new THREE.Vector2(1.64, 0.64),
+        new THREE.Vector2(1.58, 0.74),
+        new THREE.Vector2(1.3, 0.74),
+      ],
+      10,
+    ),
+  );
+  const mpUv = millPlinthGeo.attributes.uv;
+  for (let i = 0; i < mpUv.count; i++) {
+    mpUv.setXY(i, mpUv.getX(i) * 3.0, mpUv.getY(i) * 1.6);
+  }
+  const millPlinth = new THREE.Mesh(millPlinthGeo, millStoneMat);
+  millPlinth.receiveShadow = true;
+  millTower.add(millPlinth);
+
+  // Conical witch-hat shingled cap + eaves gallery + dormer windshaft housing + tail pole
+  const millCapGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(1.44, 3.9),
+        new THREE.Vector2(1.48, 4.02),
+        new THREE.Vector2(1.22, 4.34),
+        new THREE.Vector2(0.84, 4.78),
+        new THREE.Vector2(0.42, 5.26),
+        new THREE.Vector2(0.11, 5.66),
+        new THREE.Vector2(0.0, 5.88),
+      ],
+      10,
+    ),
+  );
+  const millCapMesh = new THREE.Mesh(millCapGeo, millRoofMat);
+  millCapMesh.castShadow = !isSoftwareGl;
+  millTower.add(millCapMesh);
+
+  // 8 vertical timber corner ribs + 24 overlapping eaves shingles (2 InstancedMesh)
+  const rawStrut = new THREE.BoxGeometry(0.12, 3.15, 0.14);
+  const rawBrace = new THREE.BoxGeometry(0.1, 0.75, 0.1);
+  const millStrutGeo = trackGeo(
+    bakeAndMergeParts([
+      { geo: rawStrut },
+      { geo: rawBrace, pos: [0, 1.38, 0.16], rot: [-0.62, 0, 0] },
+    ]),
+  );
+  rawStrut.dispose();
+  rawBrace.dispose();
+  const millStrutsInst = trackInst(new THREE.InstancedMesh(millStrutGeo, millRoofMat, 10));
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + Math.PI / 10;
+    const rMid = 1.38;
+    dummy.position.set(Math.sin(a) * rMid, 2.25, Math.cos(a) * rMid);
+    dummy.rotation.set(0.12, a, 0);
+    dummy.scale.setScalar(1.0);
+    dummy.updateMatrix();
+    millStrutsInst.setMatrixAt(i, dummy.matrix);
+  }
+  millStrutsInst.instanceMatrix.needsUpdate = true;
+  millTower.add(millStrutsInst);
+
+  const shingleShape = new THREE.Shape();
+  shingleShape.moveTo(-0.22, -0.02);
+  shingleShape.lineTo(0.22, -0.02);
+  shingleShape.lineTo(0.18, 0.44);
+  shingleShape.lineTo(-0.18, 0.44);
+  shingleShape.closePath();
+  const millShingleGeo = trackGeo(
+    new THREE.ExtrudeGeometry(shingleShape, {
+      depth: 0.045,
+      bevelEnabled: true,
+      bevelThickness: 0.012,
+      bevelSize: 0.012,
+      bevelSegments: 1,
+    }),
+  );
+  const millShinglesInst = trackInst(new THREE.InstancedMesh(millShingleGeo, millRoofMat, 24));
+  for (let s = 0; s < 24; s++) {
+    const tier = s < 14 ? 0 : 1;
+    const count = tier === 0 ? 14 : 10;
+    const idxInTier = tier === 0 ? s : s - 14;
+    const a = (idxInTier / count) * Math.PI * 2 + tier * 0.25;
+    const r = tier === 0 ? 1.4 : 1.04;
+    const yy = tier === 0 ? 3.96 : 4.46;
+    dummy.position.set(Math.sin(a) * r, yy, Math.cos(a) * r);
+    dummy.rotation.set(-0.62, a, 0);
+    dummy.scale.setScalar(tier === 0 ? 1.0 : 0.86);
+    dummy.updateMatrix();
+    millShinglesInst.setMatrixAt(s, dummy.matrix);
+  }
+  millShinglesInst.instanceMatrix.needsUpdate = true;
+  millTower.add(millShinglesInst);
+
+  // Recessed timber doorway + step slab + diagonal brace facing +Z, plus dormer windshaft cradle
+  const millDetailsGeo = trackGeo(
+    bakeAndMergeParts([
+      { geo: new THREE.BoxGeometry(0.98, 1.42, 0.24), pos: [0, 1.25, 1.44] }, // door lintel/jambs
+      { geo: new THREE.BoxGeometry(0.74, 1.24, 0.08), pos: [0, 1.22, 1.56] }, // inner plank panel
+      { geo: new THREE.BoxGeometry(0.09, 1.24, 0.1), pos: [0, 1.22, 1.59], rot: [0, 0, 0.56] }, // cross brace A
+      { geo: new THREE.BoxGeometry(0.09, 1.24, 0.1), pos: [0, 1.22, 1.59], rot: [0, 0, -0.56] }, // cross brace B
+      { geo: new THREE.BoxGeometry(1.24, 0.22, 0.6), pos: [0, 0.58, 1.66] }, // stone/timber threshold step
+      { geo: new THREE.BoxGeometry(0.76, 0.62, 1.15), pos: [0, 3.9, 1.02] }, // windshaft dormer housing
+      { geo: new THREE.BoxGeometry(0.92, 0.16, 1.32), pos: [0, 4.24, 1.02], rot: [0.16, 0, 0] }, // dormer gable roof
+      { geo: new THREE.BoxGeometry(0.58, 0.68, 0.18), pos: [-1.18, 2.55, 0.68], rot: [0, -1.04, 0] }, // side window frame
+      { geo: new THREE.BoxGeometry(0.58, 0.68, 0.18), pos: [1.18, 2.55, 0.68], rot: [0, 1.04, 0] },
+    ]),
+  );
+  const millDetailsMesh = new THREE.Mesh(millDetailsGeo, millRoofMat);
+  millTower.add(millDetailsMesh);
+
+  // Warm lantern window panes & doorway porch lantern + rear wooden tail-pole brace
+  const millWindowsGeo = trackGeo(
+    bakeAndMergeParts([
+      { geo: new THREE.PlaneGeometry(0.38, 0.48), pos: [-1.25, 2.55, 0.72], rot: [0, -1.04, 0] },
+      { geo: new THREE.PlaneGeometry(0.38, 0.48), pos: [1.25, 2.55, 0.72], rot: [0, 1.04, 0] },
+      { geo: new THREE.OctahedronGeometry(0.12, 0), pos: [0, 2.02, 1.68] },
+    ]),
+  );
+  millTower.add(new THREE.Mesh(millWindowsGeo, millWindowGlowMat));
+
+  const tailPoleGeo = trackGeo(
+    createTaperedCurveTubeGeo(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 4.08, -1.08),
+        new THREE.Vector3(0, 2.35, -2.15),
+        new THREE.Vector3(0, 0.08, -2.85),
+      ]),
+      10,
+      0.085,
+      0.055,
+      6,
+    ),
+  );
+  millTower.add(new THREE.Mesh(tailPoleGeo, millBaseMat));
+  fieldsGroup.add(millTower);
+
+  // Articulated Dutch Windmill Rotor: central iron-brass windshaft cone + 4 lattice whips & curved canvas sails
+  const windmillBlades = new THREE.Group();
+  windmillBlades.position.set(3.4, millY + 3.9, -15.95);
+  const sailHubMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x2f353d,
+      roughnessMap: textures.mowerMetalRoughness,
+      roughness: 0.48,
+      metalness: 0.64,
+    }),
+  );
+  const sailWoodMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x5c4430,
+      map: textures.rottingLogMap,
+      roughness: 0.84,
+      metalness: 0.05,
+    }),
+  );
+  const sailMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xdfebf7,
+      emissive: 0x3b638f,
+      emissiveIntensity: 0.24,
+      normalMap: textures.spiderLegBandNormal,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughness: 0.68,
+      sheen: 0.6,
+      sheenColor: new THREE.Color(0xd5ebff),
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+    }),
+  );
+  const hubGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.24, -0.22),
+        new THREE.Vector2(0.28, -0.02),
+        new THREE.Vector2(0.22, 0.14),
+        new THREE.Vector2(0.11, 0.28),
+        new THREE.Vector2(0.0, 0.34),
+      ],
+      12,
+    ),
+  );
+  hubGeo.rotateX(Math.PI / 2);
+  windmillBlades.add(new THREE.Mesh(hubGeo, sailHubMat));
+
+  // Single wooden lattice whip frame (radial spar + 7 asymmetric cross battens) baked cleanly
+  const whipParts: {
+    geo: THREE.BufferGeometry;
+    pos?: [number, number, number];
+    rot?: [number, number, number];
+  }[] = [{ geo: new THREE.BoxGeometry(0.1, 2.9, 0.09), pos: [0, 1.45, 0] }];
+  const whipTemp: THREE.BufferGeometry[] = [whipParts[0].geo];
+  for (let r = 0; r < 7; r++) {
+    const ry = 0.72 + r * 0.34;
+    const rungGeo = new THREE.BoxGeometry(0.68, 0.045, 0.04);
+    whipTemp.push(rungGeo);
+    whipParts.push({ geo: rungGeo, pos: [0.24, ry, -0.015], rot: [0.18, 0, 0] });
+  }
+  const outerRimBar = new THREE.BoxGeometry(0.042, 2.08, 0.04);
+  whipTemp.push(outerRimBar);
+  whipParts.push({ geo: outerRimBar, pos: [0.56, 1.74, -0.04] });
+  const whipGeo = trackGeo(bakeAndMergeParts(whipParts));
+  for (let wi = 0; wi < whipTemp.length; wi++) whipTemp[wi].dispose();
+
+  // Slightly concave billowed canvas sail membrane pitched to catch night wind
+  const sailCanvasGeo = trackGeo(new THREE.PlaneGeometry(0.54, 2.04, 4, 8));
+  const scPos = sailCanvasGeo.attributes.position;
+  for (let i = 0; i < scPos.count; i++) {
+    const sx = scPos.getX(i);
+    const sy = scPos.getY(i);
+    const u = (sx + 0.27) / 0.54;
+    const belly = Math.sin(u * Math.PI) * 0.085;
+    const twistZ = -u * 0.12 - (sy + 1.02) * 0.025;
+    scPos.setXYZ(i, sx + 0.29, sy + 1.74, twistZ - belly);
+  }
+  sailCanvasGeo.computeVertexNormals();
+
   for (let b = 0; b < 4; b++) {
-    const arm = new THREE.Mesh(bladeGeo, sailMat);
-    arm.rotation.z = (b * Math.PI) / 2;
-    windmillBlades.add(arm);
+    const armGroup = new THREE.Group();
+    armGroup.rotation.z = (b * Math.PI) / 2;
+    const whipMesh = new THREE.Mesh(whipGeo, sailWoodMat);
+    whipMesh.castShadow = !isSoftwareGl;
+    const sailMesh = new THREE.Mesh(sailCanvasGeo, sailMat);
+    armGroup.add(whipMesh, sailMesh);
+    windmillBlades.add(armGroup);
   }
   fieldsGroup.add(windmillBlades);
 
-  // Ditch Rim + Marker
+  // Ditch Rim + Terrain-Hugging Muddy Bank + Standing Water Puddle + 18 Shoring Stakes
+  const ditchCenterY = groundHeightAt(FIELD_DITCH_POS.x, FIELD_DITCH_POS.z, 'fields');
   const ditchRimMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x2c363e,
-      roughness: 0.92,
+      color: 0x353c3f,
+      map: textures.rottingLogMap,
+      normalMap: textures.rottingLogNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: textures.rottingLogRoughness,
+      roughness: 0.9,
       emissive: 0x162430,
-      emissiveIntensity: 0.3,
+      emissiveIntensity: 0.24,
     }),
   );
-  const ditchRim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(2.6, 0.28, 8, 24)), ditchRimMat);
-  ditchRim.rotation.x = Math.PI / 2;
-  ditchRim.position.set(FIELD_DITCH_POS.x, groundHeightAt(FIELD_DITCH_POS.x, FIELD_DITCH_POS.z, 'fields') + 0.08, FIELD_DITCH_POS.z);
+  const ditchBankGeo = trackGeo(new THREE.TorusGeometry(2.62, 0.34, 10, 36));
+  ditchBankGeo.rotateX(Math.PI / 2);
+  const dbPos = ditchBankGeo.attributes.position;
+  for (let i = 0; i < dbPos.count; i++) {
+    const vx = dbPos.getX(i);
+    const vy = dbPos.getY(i);
+    const vz = dbPos.getZ(i);
+    const a = Math.atan2(vz, vx);
+    const localGroundDelta =
+      groundHeightAt(FIELD_DITCH_POS.x + vx, FIELD_DITCH_POS.z + vz, 'fields') - ditchCenterY;
+    const clod = Math.sin(a * 9.0) * 0.08 + Math.cos(a * 17.0) * 0.04;
+    dbPos.setXYZ(i, vx * (1 + clod * 0.22), vy * 0.65 + localGroundDelta + clod * 0.25, vz * (1 + clod * 0.22));
+  }
+  ditchBankGeo.computeVertexNormals();
+  const ditchRim = new THREE.Mesh(ditchBankGeo, ditchRimMat);
+  ditchRim.position.set(FIELD_DITCH_POS.x, ditchCenterY + 0.06, FIELD_DITCH_POS.z);
+  ditchRim.receiveShadow = true;
+
+  // Terrain-conforming glossy rainwater puddle coating the ditch basin floor without clipping
+  const ditchPuddleMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x0b1d28,
+      emissive: 0x103247,
+      emissiveIntensity: 0.44,
+      normalMap: textures.rottingLogNormal,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughness: 0.08,
+      metalness: 0.16,
+      clearcoat: 0.96,
+      clearcoatRoughness: 0.05,
+      transparent: true,
+      opacity: 0.86,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
+  );
+  const ditchPuddleGeo = trackGeo(new THREE.RingGeometry(0.01, 2.46, 32, 6));
+  ditchPuddleGeo.rotateX(-Math.PI / 2);
+  const dpPos = ditchPuddleGeo.attributes.position;
+  for (let i = 0; i < dpPos.count; i++) {
+    const vx = dpPos.getX(i);
+    const vz = dpPos.getZ(i);
+    const r = Math.hypot(vx, vz);
+    const localGround =
+      groundHeightAt(FIELD_DITCH_POS.x + vx, FIELD_DITCH_POS.z + vz, 'fields') - ditchCenterY - 0.06;
+    const edgeTuck = r > 2.12 ? (r - 2.12) * -0.42 : 0;
+    dpPos.setY(i, localGround + 0.095 + edgeTuck);
+  }
+  ditchPuddleGeo.computeVertexNormals();
+  const ditchPuddle = new THREE.Mesh(ditchPuddleGeo, ditchPuddleMat);
+  ditchRim.add(ditchPuddle);
+
+  // 18 slanted timber shoring stakes lining the embankment
+  const stakeGeo = trackGeo(
+    createTaperedCurveTubeGeo(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, -0.35, 0),
+        new THREE.Vector3(0.02, 0.12, 0.01),
+        new THREE.Vector3(-0.01, 0.48, 0.02),
+      ]),
+      6,
+      0.068,
+      0.036,
+      6,
+    ),
+  );
+  const ditchStakesInst = trackInst(new THREE.InstancedMesh(stakeGeo, millRoofMat, 18));
+  for (let si = 0; si < 18; si++) {
+    const a = (si / 18) * Math.PI * 2;
+    const rad = 2.48 + (si % 3 - 1) * 0.12;
+    const sx = Math.cos(a) * rad;
+    const sz = Math.sin(a) * rad;
+    const sy =
+      groundHeightAt(FIELD_DITCH_POS.x + sx, FIELD_DITCH_POS.z + sz, 'fields') - ditchCenterY;
+    dummy.position.set(sx, sy + 0.02, sz);
+    dummy.rotation.set(Math.sin(a) * 0.24, -a, -Math.cos(a) * 0.24);
+    const sc = 0.82 + (si % 4) * 0.14;
+    dummy.scale.set(sc, sc, sc);
+    dummy.updateMatrix();
+    ditchStakesInst.setMatrixAt(si, dummy.matrix);
+  }
+  ditchStakesInst.instanceMatrix.needsUpdate = true;
+  ditchRim.add(ditchStakesInst);
   fieldsGroup.add(ditchRim);
 
   // Verzil Giant Boot Shadow markers (2 looming dark ovals)
@@ -9036,28 +10199,110 @@ export function createForestWorld(
     eyeLampMat,
   };
 
-  // Thicket Vista: Dark Oak Root Arches, Violin Sound-Strings, Living Elder Uspokh
+  // Thicket Vista: Gnarled Dark Oak Root Arches, Curved Thorns, Sculpted Resonance Strings, Living Elder Uspokh
   const thicketWoodMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x1e1d2d,
-      roughness: 0.9,
+      color: 0x4a4562,
+      map: textures.rottingLogMap,
+      normalMap: textures.rottingLogNormal,
+      normalScale: new THREE.Vector2(1.4, 1.4),
+      roughnessMap: textures.birchBarkRoughness,
+      roughness: 0.88,
+      metalness: 0.03,
     }),
   );
+  const thicketThornPts: { pos: THREE.Vector3; rotY: number; rotZ: number; s: number }[] = [];
   for (let a = 0; a < 4; a++) {
-    const arch = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(6.5 + a * 1.4, 0.42, 7, 22, Math.PI)), thicketWoodMat);
-    arch.position.set((a - 1.5) * 4.5, 0, -4.0 - a * 1.6);
-    thicketGroup.add(arch);
+    const span = 6.4 + a * 1.45;
+    const archX = (a - 1.5) * 4.5;
+    const archZ = -4.0 - a * 1.6;
+    const mainPts: THREE.Vector3[] = [];
+    const tendrilPts: THREE.Vector3[] = [];
+    for (let s = 0; s <= 12; s++) {
+      const st = s / 12;
+      const ang = st * Math.PI;
+      const x = archX + Math.cos(ang) * span;
+      const y = -0.35 + Math.sin(ang) * (span * 0.96 + 0.45) + Math.sin(st * 9 + a) * 0.22;
+      const z = archZ + Math.sin(st * Math.PI * 2 + a) * 0.45;
+      mainPts.push(new THREE.Vector3(x, y, z));
+
+      const spiralAng = st * Math.PI * 5.0 + a;
+      tendrilPts.push(
+        new THREE.Vector3(
+          x + Math.cos(spiralAng) * 0.42,
+          y + Math.sin(spiralAng) * 0.24,
+          z + Math.sin(spiralAng) * 0.42,
+        ),
+      );
+      if (s > 1 && s < 11 && s % 2 === 0) {
+        thicketThornPts.push({
+          pos: new THREE.Vector3(x, y + 0.26, z),
+          rotY: a * 1.2 + s * 0.7,
+          rotZ: (st - 0.5) * 1.8,
+          s: 0.85 + (s % 3) * 0.22,
+        });
+      }
+    }
+    const archGeo = trackGeo(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(mainPts), 32, 0.44, 10, false));
+    const tendrilGeo = trackGeo(createTaperedCurveTubeGeo(new THREE.CatmullRomCurve3(tendrilPts), 28, 0.16, 0.08, 7));
+    const archMeshMain = new THREE.Mesh(archGeo, thicketWoodMat);
+    const archTendrilMesh = new THREE.Mesh(tendrilGeo, thicketWoodMat);
+    thicketGroup.add(archMeshMain, archTendrilMesh);
   }
-  const violinStringGeo = trackGeo(new THREE.CylinderGeometry(0.025, 0.025, 6.2, 6));
+  const thornCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, -0.1, 0),
+    new THREE.Vector3(0.08, 0.25, 0.03),
+    new THREE.Vector3(0.28, 0.56, 0.02),
+  ]);
+  const thicketThornGeo = trackGeo(createTaperedCurveTubeGeo(thornCurve, 8, 0.12, 0.015, 6));
+  const thicketThornInst = trackInst(
+    new THREE.InstancedMesh(thicketThornGeo, thicketWoodMat, thicketThornPts.length),
+  );
+  thicketThornPts.forEach((tp, ti) => {
+    dummy.position.copy(tp.pos);
+    dummy.rotation.set(0.15, tp.rotY, tp.rotZ);
+    dummy.scale.setScalar(tp.s);
+    dummy.updateMatrix();
+    thicketThornInst.setMatrixAt(ti, dummy.matrix);
+  });
+  thicketThornInst.computeBoundingSphere();
+  thicketGroup.add(thicketThornInst);
+
+  const rawViolinCord = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.068, -3.1),
+      new THREE.Vector2(0.032, -2.92),
+      new THREE.Vector2(0.024, -1.6),
+      new THREE.Vector2(0.034, 0.0),
+      new THREE.Vector2(0.024, 1.6),
+      new THREE.Vector2(0.032, 2.92),
+      new THREE.Vector2(0.068, 3.1),
+    ],
+    10,
+  );
+  const rawAnchorPeg = new THREE.OctahedronGeometry(0.11, 0);
+  const violinStringGeo = trackGeo(
+    bakeAndMergeParts([
+      { geo: rawViolinCord },
+      { geo: rawAnchorPeg, pos: [0, 3.12, 0], scale: [0.8, 1.5, 0.8] },
+      { geo: rawAnchorPeg, pos: [0, -3.12, 0], scale: [0.8, 1.5, 0.8] },
+    ]),
+  );
+  rawViolinCord.dispose();
+  rawAnchorPeg.dispose();
+
   const violinStringMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x99f2ff,
       emissive: 0x3ec8ff,
       emissiveIntensity: 1.3,
+      roughness: 0.16,
+      metalness: 0.12,
       transparent: true,
-      opacity: 0.84,
+      opacity: 0.88,
     }),
   );
+  applyNocturnalFresnelShader(violinStringMat, 0xd8faff, 2.0, 0.45, 'thicket_string_fresnel');
   const thicketStringPositions = [
     { x: -5.8, z: -5.5 },
     { x: 0.4, z: -6.5 },
@@ -9391,8 +10636,8 @@ export function createForestWorld(
       map: textures.waspScaleMap,
       normalMap: textures.waspScaleNormal,
       normalScale: new THREE.Vector2(1.4, 1.4),
-      roughnessMap: textures.chitinMicroScratchMap,
-      roughness: 0.22,
+      roughnessMap: textures.waspScaleRoughness,
+      roughness: 0.25,
       metalness: 0.4,
       clearcoat: 1.0,
       clearcoatRoughness: 0.1,
@@ -9408,8 +10653,8 @@ export function createForestWorld(
       map: textures.waspScaleMap,
       normalMap: textures.waspScaleNormal,
       normalScale: new THREE.Vector2(1.25, 1.25),
-      roughnessMap: textures.chitinMicroScratchMap,
-      roughness: 0.24,
+      roughnessMap: textures.waspScaleRoughness,
+      roughness: 0.26,
       metalness: 0.44,
       clearcoat: 0.94,
       clearcoatRoughness: 0.12,
@@ -9949,13 +11194,159 @@ export function createForestWorld(
     { x: -5.2, z: 4.5, radius: 2.2 },
     { x: 5.5, z: 4.2, radius: 2.2 },
   ];
-  const shelterLeafGeo = trackGeo(new THREE.CircleGeometry(2.3, 16));
-  shelterLeafPositions.forEach((leaf) => {
-    const lm = new THREE.Mesh(shelterLeafGeo, canopyMat);
-    lm.position.set(leaf.x, groundHeightAt(leaf.x, leaf.z, 'sky') + 2.8, leaf.z);
-    lm.rotation.x = Math.PI / 2 - 0.12;
-    skyGroup.add(lm);
+  const shelterLeafMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x265e46,
+      emissive: 0x0e2a20,
+      emissiveIntensity: 0.42,
+      normalMap: textures.fernLeafNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.4,
+      metalness: 0.04,
+      clearcoat: 0.46,
+      clearcoatRoughness: 0.24,
+      sheen: 0.65,
+      sheenColor: new THREE.Color(0x6bd4a8),
+      side: THREE.DoubleSide,
+    }),
+  );
+  applyNocturnalFresnelShader(shelterLeafMat, 0x7fe8c0, 2.2, 0.42, 'sky_shelter_leaf');
+  const shelterVeinMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x5d8d6c,
+      emissive: 0x1e4032,
+      emissiveIntensity: 0.35,
+      roughness: 0.58,
+      metalness: 0.02,
+    }),
+  );
+  const shelterDewMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xdff8ff,
+      emissive: 0x70d8ff,
+      emissiveIntensity: 1.0,
+      roughness: 0.05,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.86,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+    }),
+  );
+  applyNocturnalFresnelShader(shelterDewMat, 0xbcf6ff, 2.4, 0.58, 'sky_shelter_dew');
+
+  // Smooth parametric heart-shaped botanical leaf blade (no flat triangulation caps from underneath!)
+  const slHalfWidth = (v: number): number => {
+    // v in [0, 1]: 0 = basal notch, 1 = pointed drip-tip
+    if (v <= 0.01) return 0.14;
+    if (v >= 0.99) return 0.0;
+    const baseRound = Math.pow(Math.sin(Math.min(1, v / 0.34) * Math.PI * 0.5), 0.72);
+    const tipTaper = v > 0.28 ? Math.pow(Math.max(0, 1 - (v - 0.28) / 0.72), 1.18) : 1.0;
+    const dripPinch = v > 0.78 ? 1 - Math.pow((v - 0.78) / 0.22, 1.8) * 0.52 : 1.0;
+    return 2.28 * baseRound * tipTaper * dripPinch;
+  };
+  const slSurfaceY = (lx: number, lz: number): number => {
+    const normZ = lz / 2.65;
+    const absX = Math.abs(lx);
+    // Graceful dome camber, gentle raised lateral lobes, arched underside rib hollow, drooping drip-tip
+    const camber = (1 - Math.min(1, (lx * lx) / 5.2)) * 0.34 - normZ * normZ * 0.24;
+    const lobeLift = Math.sin(Math.min(1, absX / 1.9) * Math.PI) * 0.14;
+    const ripple = Math.sin(lz * 2.5 + absX * 1.4) * 0.045 * Math.min(1, absX / 1.2);
+    const dripCurl = normZ > 0.55 ? -Math.pow((normZ - 0.55) / 0.45, 2) * 0.42 : 0;
+    return camber + lobeLift + ripple + dripCurl;
+  };
+
+  const slSegU = 18;
+  const slSegV = 22;
+  const slGrid = new THREE.PlaneGeometry(1, 1, slSegU, slSegV);
+  const slPos = slGrid.attributes.position;
+  for (let i = 0; i < slPos.count; i++) {
+    const uNorm = slPos.getX(i) * 2; // [-1, 1]
+    const vNorm = 0.5 - slPos.getY(i); // [0, 1] from base to drip-tip
+    const hw = slHalfWidth(vNorm);
+    const notchZ = vNorm < 0.18 ? -(1 - vNorm / 0.18) * Math.abs(uNorm) * 0.48 : 0;
+    const lx = uNorm * hw;
+    const lz = -1.78 + vNorm * 4.46 + notchZ;
+    const ly = slSurfaceY(lx, lz);
+    slPos.setXYZ(i, lx, ly, lz);
+  }
+  slGrid.computeVertexNormals();
+  const shelterLeafGeo = trackGeo(slGrid);
+
+  // Underside midrib + 8 proud curved lateral veins hugging exact slSurfaceY(x,z) + arched petiole stalk
+  const slVeinParts: THREE.BufferGeometry[] = [];
+  const midribPts: THREE.Vector3[] = [];
+  for (let k = 0; k <= 8; k++) {
+    const tz = -1.78 + (k / 8) * 4.32;
+    midribPts.push(new THREE.Vector3(0, slSurfaceY(0, tz) - 0.042, tz));
+  }
+  slVeinParts.push(createTaperedCurveTubeGeo(new THREE.CatmullRomCurve3(midribPts), 14, 0.078, 0.014, 6));
+  const slPetioleCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, slSurfaceY(0, -1.78) - 0.02, -1.78),
+    new THREE.Vector3(-0.18, slSurfaceY(0, -1.78) + 0.42, -2.52),
+    new THREE.Vector3(0.08, slSurfaceY(0, -1.78) + 1.08, -3.15),
+  ]);
+  slVeinParts.push(createTaperedCurveTubeGeo(slPetioleCurve, 10, 0.088, 0.052, 6));
+  for (let side = -1; side <= 1; side += 2) {
+    for (let v = 0; v < 4; v++) {
+      const z0 = -1.18 + v * 0.78;
+      const vNormTip = Math.min(0.9, (z0 + 0.92 + 1.78) / 4.46);
+      const reachX = side * slHalfWidth(vNormTip) * 0.88;
+      const mx = reachX * 0.52;
+      const mz = z0 + 0.42;
+      const ez = z0 + 0.92;
+      const vCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, slSurfaceY(0, z0) - 0.036, z0),
+        new THREE.Vector3(mx, slSurfaceY(mx, mz) - 0.03, mz),
+        new THREE.Vector3(reachX, slSurfaceY(reachX, ez) - 0.022, ez),
+      ]);
+      slVeinParts.push(createTaperedCurveTubeGeo(vCurve, 8, 0.036, 0.009, 5));
+    }
+  }
+  const shelterVeinGeo = trackGeo(mergeSimpleGeometries(slVeinParts));
+  const shelterDewInst = trackInst(new THREE.InstancedMesh(dewDropGeo, shelterDewMat, shelterLeafPositions.length * 4));
+  const slDewLocal = [
+    new THREE.Vector3(0, slSurfaceY(0, 2.55) - 0.14, 2.55),
+    new THREE.Vector3(-1.72, slSurfaceY(-1.72, 0.45) - 0.12, 0.45),
+    new THREE.Vector3(1.74, slSurfaceY(1.74, 0.35) - 0.12, 0.35),
+    new THREE.Vector3(-1.18, slSurfaceY(-1.18, 1.38) - 0.12, 1.38),
+  ];
+  let slDewIdx = 0;
+  const slDewDummy = new THREE.Object3D();
+  shelterLeafPositions.forEach((leaf, li) => {
+    const yaw = li * 1.45 + 0.35;
+    const ly = groundHeightAt(leaf.x, leaf.z, 'sky') + 2.8;
+    const lGroup = new THREE.Group();
+    lGroup.position.set(leaf.x, ly, leaf.z);
+    lGroup.rotation.set(-0.08 + (li % 2) * 0.08, yaw, (li % 2 === 0 ? -1 : 1) * 0.06);
+    const sc = leaf.radius / 2.3;
+    lGroup.scale.setScalar(sc);
+
+    const lm = new THREE.Mesh(shelterLeafGeo, shelterLeafMat);
+    lm.castShadow = !isSoftwareGl;
+    lm.receiveShadow = !isSoftwareGl;
+    lm.matrixAutoUpdate = false;
+    lm.updateMatrix();
+    const vm = new THREE.Mesh(shelterVeinGeo, shelterVeinMat);
+    vm.matrixAutoUpdate = false;
+    vm.updateMatrix();
+    lGroup.add(lm, vm);
+    lGroup.matrixAutoUpdate = false;
+    lGroup.updateMatrix();
+    skyGroup.add(lGroup);
+
+    slDewLocal.forEach((pt, di) => {
+      slDewDummy.position.copy(pt).applyEuler(lGroup.rotation).multiplyScalar(sc).add(lGroup.position);
+      slDewDummy.rotation.set(0, 0, 0);
+      slDewDummy.scale.set(1.25 + (di === 0 ? 0.55 : 0), 1.9 + (di === 0 ? 0.65 : 0), 1.25 + (di === 0 ? 0.55 : 0));
+      slDewDummy.updateMatrix();
+      shelterDewInst.setMatrixAt(slDewIdx++, slDewDummy.matrix);
+    });
   });
+  shelterDewInst.computeBoundingSphere();
+  shelterDewInst.matrixAutoUpdate = false;
+  shelterDewInst.updateMatrix();
+  skyGroup.add(shelterDewInst);
 
   // 3 AAA Sculpted Articulated Swooping Night Swifts (стрижи Акта IV)
   const swiftMat = trackMat(
@@ -10408,21 +11799,129 @@ export function createForestWorld(
   lunarTearRing.add(lunarSigilInst);
   skyGroup.add(lunarTearRing);
 
-  const zereshGeo = trackGeo(new THREE.IcosahedronGeometry(0.32, 1));
+  // Sculpted Sky Zereshek Shadow-Silk Knots (braided trefoil core + restraint hoops + 6 orbiting pinions + moonstone heart)
+  const zereshCoreGeo = trackGeo(new THREE.TorusKnotGeometry(0.26, 0.072, 60, 10, 2, 3));
+  const zcPos = zereshCoreGeo.attributes.position;
+  for (let i = 0; i < zcPos.count; i++) {
+    const vx = zcPos.getX(i);
+    const vy = zcPos.getY(i);
+    const vz = zcPos.getZ(i);
+    const twist = 1.0 + Math.sin(Math.atan2(vz, vx) * 6.0 + vy * 8.0) * 0.06;
+    zcPos.setXYZ(i, vx * twist, vy * 1.12, vz * twist);
+  }
+  zereshCoreGeo.computeVertexNormals();
+
+  const zereshHoopGeo = trackGeo(new THREE.TorusGeometry(0.46, 0.022, 7, 28));
+  const zereshTailGeo = trackGeo(
+    createTaperedCurveTubeGeo(
+      new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, -0.34, 0),
+        new THREE.Vector3(0.06, -0.58, -0.04),
+        new THREE.Vector3(-0.04, -0.82, 0.03),
+      ]),
+      10,
+      0.042,
+      0.008,
+      6,
+    ),
+  );
+  const zereshPinionShape = new THREE.Shape();
+  zereshPinionShape.moveTo(0, 0.14);
+  zereshPinionShape.lineTo(0.048, 0.01);
+  zereshPinionShape.lineTo(0, -0.09);
+  zereshPinionShape.lineTo(-0.048, 0.01);
+  zereshPinionShape.closePath();
+  const zereshPinionGeo = trackGeo(
+    new THREE.ExtrudeGeometry(zereshPinionShape, {
+      depth: 0.024,
+      bevelEnabled: true,
+      bevelThickness: 0.01,
+      bevelSize: 0.01,
+      bevelSegments: 1,
+    }),
+  );
+  zereshPinionGeo.center();
+  const zereshHeartGeo = trackGeo(new THREE.OctahedronGeometry(0.125, 1));
+  const zereshHeartStdMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xdff2ff,
+      emissive: 0x7398ff,
+      emissiveIntensity: 1.45,
+      roughness: 0.12,
+      clearcoat: 0.95,
+    }),
+  );
+  const zereshHeartCrownMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xfff0d4,
+      emissive: 0xffba66,
+      emissiveIntensity: 1.75,
+      roughness: 0.12,
+      clearcoat: 0.98,
+    }),
+  );
+  const zereshHoopMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x222c4a,
+      emissive: 0x3b4d8a,
+      emissiveIntensity: 0.42,
+      roughness: 0.28,
+      metalness: 0.56,
+      clearcoat: 0.72,
+    }),
+  );
+
   const zereshkiMeshes: THREE.Mesh[] = ZERESHKI_ANCHORS.map((zp, zi) => {
-    const zm = new THREE.Mesh(
-      zereshGeo,
-      trackMat(
-        new THREE.MeshPhysicalMaterial({
-          color: 0x131328,
-          emissive: zi === 4 ? 0x6f8de0 : 0x4b3f8c,
-          emissiveIntensity: 0.56,
-          roughness: 0.26,
-          clearcoat: 0.72,
-        }),
-      ),
+    const isCentralHeart = zi === 4;
+    const knotMat = trackMat(
+      new THREE.MeshPhysicalMaterial({
+        color: isCentralHeart ? 0x11102a : 0x0d1024,
+        emissive: isCentralHeart ? 0x4f6bc2 : 0x32296e,
+        emissiveIntensity: isCentralHeart ? 0.56 : 0.42,
+        normalMap: textures.spiderLegBandNormal,
+        normalScale: new THREE.Vector2(1.25, 1.25),
+        roughnessMap: textures.spiderChitinRoughness,
+        roughness: 0.22,
+        metalness: 0.38,
+        clearcoat: 0.92,
+        clearcoatRoughness: 0.12,
+        iridescence: 0.7,
+      }),
     );
+    applyNocturnalFresnelShader(
+      knotMat,
+      isCentralHeart ? 0xaec8ff : 0x867eff,
+      2.1,
+      0.58,
+      isCentralHeart ? 'zeresh_knot_heart' : 'zeresh_knot_outer',
+    );
+    const zm = new THREE.Mesh(zereshCoreGeo, knotMat);
     zm.position.set(zp.x, groundHeightAt(zp.x, zp.z, 'sky') + zp.y + 1.15, zp.z);
+
+    const hoopA = new THREE.Mesh(zereshHoopGeo, zereshHoopMat);
+    hoopA.rotation.set(0.62, zi * 0.5, 0.38);
+    const hoopB = new THREE.Mesh(zereshHoopGeo, tearStrandMat);
+    hoopB.scale.setScalar(0.86);
+    hoopB.rotation.set(-0.54, zi * 0.7 + 0.8, -0.46);
+    const tailMesh = new THREE.Mesh(zereshTailGeo, knotMat);
+    const heartMesh = new THREE.Mesh(
+      zereshHeartGeo,
+      isCentralHeart ? zereshHeartCrownMat : zereshHeartStdMat,
+    );
+
+    const pinionsInst = trackInst(new THREE.InstancedMesh(zereshPinionGeo, tearStrandMat, 6));
+    const pDummy = new THREE.Object3D();
+    for (let pi = 0; pi < 6; pi++) {
+      const a = (pi / 6) * Math.PI * 2;
+      pDummy.position.set(Math.cos(a) * 0.54, Math.sin(a * 2) * 0.14, Math.sin(a) * 0.54);
+      pDummy.rotation.set(0.25, -a + Math.PI / 2, (pi % 2 === 0 ? 1 : -1) * 0.32);
+      pDummy.scale.setScalar(isCentralHeart ? 1.15 : 0.94);
+      pDummy.updateMatrix();
+      pinionsInst.setMatrixAt(pi, pDummy.matrix);
+    }
+    pinionsInst.instanceMatrix.needsUpdate = true;
+
+    zm.add(hoopA, hoopB, tailMesh, heartMesh, pinionsInst);
     skyGroup.add(zm);
     return zm;
   });
@@ -11178,9 +12677,72 @@ export function createForestWorld(
             : Math.floor(maxRainCount * scale);
   };
 
-  // Chapter 3 Great Anchor Vertical Light-Beacons (visible from afar above grass & intensified by Silk Echo)
-  const beaconBeamGeo = trackGeo(new THREE.CylinderGeometry(0.16, 0.56, 10.5, 14, 1, true));
-  const beaconCrownGeo = trackGeo(new THREE.OctahedronGeometry(0.32, 0));
+  // Chapter 3 Great Anchor Sculpted Cradle Steles, Tapered Light-Beacons & Astrolabe Crowns
+  const beaconBeamGeo = trackGeo(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.58, -5.25),
+        new THREE.Vector2(0.32, -2.6),
+        new THREE.Vector2(0.18, 0.0),
+        new THREE.Vector2(0.24, 2.8),
+        new THREE.Vector2(0.12, 5.25),
+      ],
+      16,
+    ),
+  );
+  const rawCrownSpire = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.005, -0.44),
+      new THREE.Vector2(0.18, -0.14),
+      new THREE.Vector2(0.24, 0.0),
+      new THREE.Vector2(0.17, 0.16),
+      new THREE.Vector2(0.005, 0.48),
+    ],
+    8,
+  );
+  const rawCrownHalo = new THREE.TorusGeometry(0.34, 0.028, 8, 22);
+  const rawCrownFinial = new THREE.OctahedronGeometry(0.068, 0);
+  const beaconCrownGeo = trackGeo(
+    bakeAndMergeParts([
+      { geo: rawCrownSpire },
+      { geo: rawCrownHalo, rot: [0.38, 0, 0.24] },
+      { geo: rawCrownFinial, pos: [0.34, 0.04, 0], scale: [0.85, 1.4, 0.85] },
+      { geo: rawCrownFinial, pos: [-0.34, -0.04, 0], scale: [0.85, 1.4, 0.85] },
+      { geo: rawCrownFinial, pos: [0, 0.14, 0.31], scale: [0.85, 1.4, 0.85] },
+      { geo: rawCrownFinial, pos: [0, -0.14, -0.31], scale: [0.85, 1.4, 0.85] },
+    ]),
+  );
+  rawCrownSpire.dispose();
+  rawCrownHalo.dispose();
+  rawCrownFinial.dispose();
+
+  const rawBeaconPlinth = new THREE.LatheGeometry(
+    [
+      new THREE.Vector2(0.68, -0.06),
+      new THREE.Vector2(0.64, 0.05),
+      new THREE.Vector2(0.46, 0.14),
+      new THREE.Vector2(0.34, 0.22),
+      new THREE.Vector2(0.24, 0.08),
+    ],
+    8,
+  );
+  const prongCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.46, 0.08, 0),
+    new THREE.Vector3(0.56, 0.42, 0),
+    new THREE.Vector3(0.36, 0.72, 0),
+  ]);
+  const rawBeaconProng = createTaperedCurveTubeGeo(prongCurve, 10, 0.075, 0.025, 6);
+  const beaconBaseGeo = trackGeo(
+    bakeAndMergeParts([
+      { geo: rawBeaconPlinth },
+      { geo: rawBeaconProng, rot: [0, 0, 0] },
+      { geo: rawBeaconProng, rot: [0, (Math.PI * 2) / 3, 0] },
+      { geo: rawBeaconProng, rot: [0, (Math.PI * 4) / 3, 0] },
+    ]),
+  );
+  rawBeaconPlinth.dispose();
+  rawBeaconProng.dispose();
+
   const greatAnchorBeacons = ['anchor_stump', 'anchor_left_birch', 'anchor_right_birch'].map(
     (anchorId) => {
       const anc = anchors.find((a) => a.id === anchorId)!;
@@ -11188,6 +12750,9 @@ export function createForestWorld(
       const gy = groundHeightAt(anc.position.x, anc.position.z);
       g.position.set(anc.position.x, gy, anc.position.z);
       g.visible = false;
+
+      const plinth = new THREE.Mesh(beaconBaseGeo, nearRockMat);
+      g.add(plinth);
 
       const beamMat = trackMat(
         new THREE.MeshBasicMaterial({
@@ -11199,6 +12764,23 @@ export function createForestWorld(
           blending: THREE.AdditiveBlending,
         }),
       );
+      beamMat.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying float vBeamV;')
+          .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBeamV = uv.y;');
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying float vBeamV;')
+          .replace(
+            '#include <dithering_fragment>',
+            `
+            float endFade = smoothstep(0.0, 0.14, vBeamV) * smoothstep(1.0, 0.38, vBeamV);
+            gl_FragColor.a *= endFade;
+            #include <dithering_fragment>
+            `,
+          );
+      };
+      beamMat.customProgramCacheKey = () => 'beacon_beam_fade_v1';
+
       const beam = new THREE.Mesh(beaconBeamGeo, beamMat);
       beam.position.set(0, 5.2, 0);
       g.add(beam);
@@ -11214,6 +12796,7 @@ export function createForestWorld(
           opacity: 0.92,
         }),
       );
+      applyNocturnalFresnelShader(haloMat, 0xcffaff, 2.1, 0.5, 'beacon_crown_fresnel');
       const crown = new THREE.Mesh(beaconCrownGeo, haloMat);
       crown.position.set(0, Math.max(2.6, anc.position.y - gy + 1.45), 0);
       g.add(crown);
@@ -11312,6 +12895,7 @@ export function createForestWorld(
     windTimeUniform,
     windStrengthUniform,
     windEnabledUniform,
+    spiderBrushUniform,
     moonBeamsGroup,
     moonBeamMat: beamMat,
     anchorDewMat,

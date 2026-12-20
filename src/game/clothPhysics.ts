@@ -20,6 +20,8 @@ export interface SilkClothStepInput {
   windAngle?: number;
   glideLift?: number;
   airBurst?: number;
+  wetness?: number;
+  frostStiffness?: number;
 }
 
 export interface SilkClothConfig {
@@ -179,14 +181,18 @@ export class SilkClothSim {
       windAngle = 0.4,
       glideLift = 0,
       airBurst = 0,
+      wetness = 0,
+      frostStiffness = 0,
     } = input;
 
     // Local cloth coordinates: -Z flows backward behind Pavutin, +X/-X swings cleanly on yaw turns
+    const wetClamp = Math.max(0, Math.min(1, wetness));
+    const frostClamp = Math.max(0, Math.min(1, frostStiffness));
     const burst = Math.max(0, Math.min(1.5, airBurst));
     const dragZ = -Math.min(8.5, Math.abs(forwardSpeed) * 1.15 + burst * 4.2) - 0.35;
     const lateralInertiaX = Math.max(-4.5, Math.min(4.5, -yawRate * 1.35));
     const verticalLiftY =
-      this.gravityY +
+      this.gravityY * (1 + wetClamp * 0.65) +
       Math.max(-3.5, Math.min(5.2, -verticalVel * 0.55 + glideLift * 2.2 + burst * 1.45));
     const windCos = Math.cos(windAngle);
     const windSin = Math.sin(windAngle);
@@ -197,15 +203,16 @@ export class SilkClothSim {
     const pinned = this.pinned;
     const freeWeight = this.freeWeight;
     const count = this.count;
-    const baseTimePhase = elapsed * 5.8;
-    const gustAmp = 0.65 + windStrength * 2.4;
-    const flutterAmp = 0.42 + forwardSpeed * 0.35 + windStrength * 1.5;
-    const liftFlutterAmp = 0.28 + windStrength * 0.9;
+    const baseTimePhase = elapsed * (5.8 + frostClamp * 2.4 - wetClamp * 1.2);
+    const gustAmp = (0.65 + windStrength * 2.4) * (1 - wetClamp * 0.25);
+    const flutterAmp = (0.42 + forwardSpeed * 0.35 + windStrength * 1.5) * (1 - wetClamp * 0.22 + frostClamp * 0.14);
+    const liftFlutterAmp = (0.28 + windStrength * 0.9) * (1 - wetClamp * 0.28);
     const windForceX = windCos * windStrength * 1.65;
     const windForceZ = windSin * windStrength * 1.15;
-    const restoreK18 = this.restoreStiffness * 18;
-    const restoreK14 = this.restoreStiffness * 14;
-    const damp = this.damping;
+    const stiffMult = 1 + frostClamp * 0.72;
+    const restoreK18 = this.restoreStiffness * 18 * stiffMult;
+    const restoreK14 = this.restoreStiffness * 14 * stiffMult;
+    const damp = this.damping * (1 - wetClamp * 0.035);
 
     for (let i = 0; i < count; i++) {
       const i3 = i * 3;

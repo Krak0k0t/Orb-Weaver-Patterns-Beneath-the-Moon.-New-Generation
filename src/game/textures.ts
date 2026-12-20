@@ -9,12 +9,14 @@ export interface ProceduralTextureSet {
   forestFloorAo: ProceduralCanvasTexture;
   birchBarkMap: ProceduralCanvasTexture;
   birchBarkNormal: ProceduralCanvasTexture;
+  birchBarkRoughness: ProceduralCanvasTexture;
   birchBarkAo: ProceduralCanvasTexture;
   pineBarkMap: ProceduralCanvasTexture;
   pineBarkNormal: ProceduralCanvasTexture;
   pineBarkAo: ProceduralCanvasTexture;
   rottingLogMap: ProceduralCanvasTexture;
   rottingLogNormal: ProceduralCanvasTexture;
+  rottingLogRoughness: ProceduralCanvasTexture;
   rottingLogAo: ProceduralCanvasTexture;
   rockMap: ProceduralCanvasTexture;
   rockNormal: ProceduralCanvasTexture;
@@ -57,6 +59,7 @@ export interface ProceduralTextureSet {
   spiderLegBandNormal: ProceduralCanvasTexture;
   waspScaleMap: ProceduralCanvasTexture;
   waspScaleNormal: ProceduralCanvasTexture;
+  waspScaleRoughness: ProceduralCanvasTexture;
   waspWingMap: ProceduralCanvasTexture;
   waspWingAlpha: ProceduralCanvasTexture;
   flyScaleMap: ProceduralCanvasTexture;
@@ -282,7 +285,7 @@ export function createProceduralTextures(
   const [floorRoughC, fr] = createCanvas(floorSize);
   const floorImg = fc.createImageData(floorSize, floorSize);
   const roughImg = fr.createImageData(floorSize, floorSize);
-  const floorHeights = new Float32Array(floorSize * floorSize);
+  const floorHeights = getScratchHeightBuffer(floorSize * floorSize);
 
   const fbmSoil = makeFbm(107, 6);
   const fbmMoss = makeFbm(211, 5);
@@ -375,11 +378,13 @@ export function createProceduralTextures(
   created.push(forestFloorMap, forestFloorNormal, forestFloorRoughness, forestFloorAo);
   onProgress?.(0.14);
 
-  // 2. Birch Bark (256x256) + Normal & AO Maps
+  // 2. Birch Bark (256x256) + Normal, Roughness & AO Maps
   const birchSize = 256;
   const [birchColorC, bc] = createCanvas(birchSize);
+  const [birchRoughC, br] = createCanvas(birchSize);
   const bImg = bc.createImageData(birchSize, birchSize);
-  const birchHeights = new Float32Array(birchSize * birchSize);
+  const bRoughImg = br.createImageData(birchSize, birchSize);
+  const birchHeights = getScratchHeightBuffer(birchSize * birchSize);
   const fbmBirch = makeFbm(313, 6);
   const fbmLenticel = makeFbm(619, 10);
   for (let y = 0; y < birchSize; y++) {
@@ -387,9 +392,12 @@ export function createProceduralTextures(
       const u = x / birchSize;
       const v = y / birchSize;
       const idx = (y * birchSize + x) * 4;
-      const band = fbmBirch(u * 0.45, v * 5.0);
-      const streak = fbmLenticel(u * 0.35, v * 14.0);
-      const micro = microNoise(u * 3, v * 3);
+      const angU = u * Math.PI * 2;
+      const uWrapA = 0.5 + Math.cos(angU) * 0.24;
+      const uWrapB = 0.5 + Math.sin(angU) * 0.24;
+      const band = fbmBirch(uWrapA * 0.9, v * 5.0 + uWrapB * 0.08);
+      const streak = fbmLenticel(uWrapA * 0.72, v * 14.0 + uWrapB * 0.12);
+      const micro = microNoise(uWrapA * 3, v * 3 + uWrapB * 0.35);
       const isDarkLenticel = streak > 0.63;
       const shade = isDarkLenticel ? 24 + (1 - streak) * 62 : 162 + band * 62 + micro * 16;
       const warmTint = isDarkLenticel ? 0 : (1 - band) * 18;
@@ -399,9 +407,18 @@ export function createProceduralTextures(
       bImg.data[idx + 3] = 255;
 
       birchHeights[y * birchSize + x] = isDarkLenticel ? 0.14 : 0.46 + band * 0.42 + micro * 0.12;
+      // Satin pale papery suberin (0.58..0.72) vs chalky matte dark lenticels (0.94)
+      const bRoughV = Math.round(
+        Math.max(138, Math.min(244, (isDarkLenticel ? 0.92 : 0.60 + (1 - band) * 0.14 + micro * 0.06) * 255)),
+      );
+      bRoughImg.data[idx] = bRoughV;
+      bRoughImg.data[idx + 1] = bRoughV;
+      bRoughImg.data[idx + 2] = bRoughV;
+      bRoughImg.data[idx + 3] = 255;
     }
   }
   bc.putImageData(bImg, 0, 0);
+  br.putImageData(bRoughImg, 0, 0);
   const randBirch = seededRandom(319);
   for (let i = 0; i < 180; i++) {
     const lx = randBirch() * birchSize;
@@ -410,18 +427,25 @@ export function createProceduralTextures(
     const lh = 2 + randBirch() * 4;
     bc.fillStyle = randBirch() > 0.28 ? 'rgba(26, 23, 20, 0.74)' : 'rgba(65, 86, 56, 0.44)';
     bc.fillRect(lx, ly, lw, lh);
+    br.fillStyle = 'rgba(238, 238, 238, 0.65)';
+    br.fillRect(lx, ly, lw, lh);
+    if (lx + lw > birchSize) {
+      bc.fillRect(lx - birchSize, ly, lw, lh);
+      br.fillRect(lx - birchSize, ly, lw, lh);
+    }
   }
   const birchBarkMap = configureTexture(new THREE.CanvasTexture(birchColorC), true, anisotropy, 2, 4);
   const birchBarkNormal = buildNormalFromHeights(birchHeights, birchSize, 3.2, anisotropy, 2, 4, false);
+  const birchBarkRoughness = configureTexture(new THREE.CanvasTexture(birchRoughC), false, anisotropy, 2, 4);
   const birchBarkAo = buildAoFromHeights(birchHeights, birchSize, 0.85, anisotropy, 2, 4, false);
-  created.push(birchBarkMap, birchBarkNormal, birchBarkAo);
-  onProgress?.(0.24);
+  created.push(birchBarkMap, birchBarkNormal, birchBarkRoughness, birchBarkAo);
+  onProgress?.(0.22);
 
   // 2b. Pine / Alder Woodland Bark + Normal & AO Maps
   const pineSize = 256;
   const [pineColorC, pc] = createCanvas(pineSize);
   const pImg = pc.createImageData(pineSize, pineSize);
-  const pineHeights = new Float32Array(pineSize * pineSize);
+  const pineHeights = getScratchHeightBuffer(pineSize * pineSize);
   const fbmPine = makeFbm(421, 8);
   for (let y = 0; y < pineSize; y++) {
     for (let x = 0; x < pineSize; x++) {
@@ -442,12 +466,15 @@ export function createProceduralTextures(
   const pineBarkNormal = buildNormalFromHeights(pineHeights, pineSize, 3.4, anisotropy, 2, 5, false);
   const pineBarkAo = buildAoFromHeights(pineHeights, pineSize, 0.85, anisotropy, 2, 5, false);
   created.push(pineBarkMap, pineBarkNormal, pineBarkAo);
+  onProgress?.(0.28);
 
-  // 3. Rotting Log & Stump Bark (256x256) + Normal & AO Maps
+  // 3. Rotting Log & Stump Bark (256x256) + Normal, Roughness & AO Maps
   const logSize = 256;
   const [logColorC, lc] = createCanvas(logSize);
+  const [logRoughC, lrCtx] = createCanvas(logSize);
   const lImg = lc.createImageData(logSize, logSize);
-  const logHeights = new Float32Array(logSize * logSize);
+  const lRoughImg = lrCtx.createImageData(logSize, logSize);
+  const logHeights = getScratchHeightBuffer(logSize * logSize);
   const fbmLogFiber = makeFbm(509, 8);
   const fbmLogMoss = makeFbm(911, 5);
   for (let y = 0; y < logSize; y++) {
@@ -471,13 +498,23 @@ export function createProceduralTextures(
       lImg.data[idx + 2] = Math.round(barkB + (mB - barkB) * mossMask);
       lImg.data[idx + 3] = 255;
       logHeights[y * logSize + x] = ridge * 0.74 + mossMask * 0.14 + fine * 0.12;
+      // Smooth damp bark ridges (0.68) vs powdery fibrous crevices (0.88) & velvety moss (0.95)
+      const lRoughV = Math.round(
+        Math.max(150, Math.min(246, (0.86 - ridge * 0.18 + mossMask * 0.22 + fine * 0.05) * 255)),
+      );
+      lRoughImg.data[idx] = lRoughV;
+      lRoughImg.data[idx + 1] = lRoughV;
+      lRoughImg.data[idx + 2] = lRoughV;
+      lRoughImg.data[idx + 3] = 255;
     }
   }
   lc.putImageData(lImg, 0, 0);
+  lrCtx.putImageData(lRoughImg, 0, 0);
   const rottingLogMap = configureTexture(new THREE.CanvasTexture(logColorC), true, anisotropy, 5, 3);
   const rottingLogNormal = buildNormalFromHeights(logHeights, logSize, 3.8, anisotropy, 5, 3, false);
+  const rottingLogRoughness = configureTexture(new THREE.CanvasTexture(logRoughC), false, anisotropy, 5, 3);
   const rottingLogAo = buildAoFromHeights(logHeights, logSize, 0.9, anisotropy, 5, 3, false);
-  created.push(rottingLogMap, rottingLogNormal, rottingLogAo);
+  created.push(rottingLogMap, rottingLogNormal, rottingLogRoughness, rottingLogAo);
   onProgress?.(0.36);
 
   // 4. Ancient Fractured Granite & Slate Rock Texture (256x256) + Normal, Roughness & AO Maps
@@ -610,6 +647,7 @@ export function createProceduralTextures(
   const mossyRockNormal = buildNormalFromHeights(mossRockHeights, rockSize, 4.6, anisotropy, 2, 2);
   const mossyRockRoughness = configureTexture(new THREE.CanvasTexture(mossRockRoughC), false, anisotropy, 2, 2);
   created.push(mossyRockMap, mossyRockNormal, mossyRockRoughness);
+  onProgress?.(0.44);
 
   // 4c. Procedural Chitin Micro-Scratch RoughnessMap & Sensory Setae Hair Sprite
   const scratchSize = 256;
@@ -714,7 +752,7 @@ export function createProceduralTextures(
   const mossSize = 256;
   const [mossColorC, mc] = createCanvas(mossSize);
   const [mossAlphaC, ma] = createCanvas(mossSize);
-  const mossHeights = new Float32Array(mossSize * mossSize);
+  const mossHeights = getScratchHeightBuffer(mossSize * mossSize);
   const mImg = mc.createImageData(mossSize, mossSize);
   const maImg = ma.createImageData(mossSize, mossSize);
   const fbmMossShape = makeFbm(614, 5);
@@ -775,7 +813,7 @@ export function createProceduralTextures(
   const mossPatchAlpha = configureTexture(new THREE.CanvasTexture(mossAlphaC), false, anisotropy, 1, 1, true);
   const mossPatchNormal = buildNormalFromHeights(mossHeights, mossSize, 3.6, anisotropy, 1, 1, true);
   created.push(mossPatchMap, mossPatchAlpha, mossPatchNormal);
-  onProgress?.(0.5);
+  onProgress?.(0.52);
 
   // 5b. Fallen Autumnal / Nocturnal Leaf Cutout + Veins NormalMap
   const fLeafSize = 128;
@@ -1408,11 +1446,11 @@ export function createProceduralTextures(
       roughTex: configureTexture(new THREE.CanvasTexture(spRoughC), false, anisotropy, 1, 1),
     };
   };
-  onProgress?.(0.55);
+  onProgress?.(0.7);
   const pavutinTex = makeSpiderTexture(false);
-  onProgress?.(0.72);
+  onProgress?.(0.78);
   const uspokhTex = makeSpiderTexture(true);
-  onProgress?.(0.86);
+  onProgress?.(0.84);
   const spiderChitinMap = pavutinTex.colorTex;
   const spiderChitinNormal = pavutinTex.normalTex;
   const spiderChitinRoughness = pavutinTex.roughTex;
@@ -1481,14 +1519,17 @@ export function createProceduralTextures(
     spiderLegBandNormal,
   );
 
-  // 13. Ichneumonid Wasp Chitin Tergites + Normal Map (Burnished Amber-Russet & Obsidian Armor with Striated Micro-Pits)
+  // 13. Ichneumonid Wasp Chitin Tergites + Normal + Roughness Map (Burnished Amber-Russet & Obsidian Armor with Striated Micro-Pits)
   const wSize = 256;
   const [wScaleC, wsc] = createCanvas(wSize);
   const [wScaleBumpC, wsb] = createCanvas(wSize);
+  const [wScaleRoughC, wsr] = createCanvas(wSize);
   wsc.fillStyle = '#140c09';
   wsc.fillRect(0, 0, wSize, wSize);
   wsb.fillStyle = '#585858';
   wsb.fillRect(0, 0, wSize, wSize);
+  wsr.fillStyle = '#b4b4b4';
+  wsr.fillRect(0, 0, wSize, wSize);
   const cellR = 11;
   for (let row = 0; row < wSize / cellR + 2; row++) {
     for (let col = 0; col < wSize / cellR + 2; col++) {
@@ -1520,18 +1561,31 @@ export function createProceduralTextures(
       wsb.strokeStyle = '#262626';
       wsb.lineWidth = 1.35;
       wsb.stroke();
+
+      wsr.fillStyle = isRustRim ? '#383838' : '#585858';
+      wsr.beginPath();
+      wsr.arc(cx, cy, cellR * 0.54, 0, Math.PI, false);
+      wsr.fill();
+      wsr.strokeStyle = '#bebebe';
+      wsr.lineWidth = 1.35;
+      wsr.stroke();
     }
   }
   const randIchn = seededRandom(719);
   for (let i = 0; i < 420; i++) {
     const sx = randIchn() * wSize;
     const sy = randIchn() * wSize;
-    wsc.fillStyle = randIchn() > 0.5 ? 'rgba(242, 168, 84, 0.14)' : 'rgba(20, 10, 8, 0.25)';
+    const pit = randIchn() > 0.5;
+    wsc.fillStyle = pit ? 'rgba(242, 168, 84, 0.14)' : 'rgba(20, 10, 8, 0.25)';
     wsc.fillRect(sx, sy, 3.5, 1.2);
+    wsr.fillStyle = pit ? 'rgba(200, 200, 200, 0.25)' : 'rgba(42, 42, 42, 0.22)';
+    wsr.fillRect(sx, sy, 3.5, 1.2);
   }
   const waspScaleMap = configureTexture(new THREE.CanvasTexture(wScaleC), true, anisotropy, 2, 2);
   const waspScaleNormal = buildNormalFromCanvas(wScaleBumpC, 2.75, anisotropy, 2, 2, false);
-  created.push(waspScaleMap, waspScaleNormal);
+  const waspScaleRoughness = configureTexture(new THREE.CanvasTexture(wScaleRoughC), false, anisotropy, 2, 2);
+  created.push(waspScaleMap, waspScaleNormal, waspScaleRoughness);
+  onProgress?.(0.89);
 
   // 14. Ichneumonid Wasp Hyaline Iridescent Wing Membrane + Venation + Dark Pterostigma
   const wwSize = 256;
@@ -1892,7 +1946,7 @@ export function createProceduralTextures(
   const [metalRoughC, mowerRoughCtx] = createCanvas(metalSize);
   const metalImg = mowerMetalCtx.createImageData(metalSize, metalSize);
   const metalRoughImg = mowerRoughCtx.createImageData(metalSize, metalSize);
-  const metalHeights = new Float32Array(metalSize * metalSize);
+  const metalHeights = getScratchHeightBuffer(metalSize * metalSize);
   const fbmMetal = makeFbm(919, 8);
   const fbmOxide = makeFbm(1031, 5);
   for (let y = 0; y < metalSize; y++) {
@@ -1947,12 +2001,14 @@ export function createProceduralTextures(
     forestFloorAo,
     birchBarkMap,
     birchBarkNormal,
+    birchBarkRoughness,
     birchBarkAo,
     pineBarkMap,
     pineBarkNormal,
     pineBarkAo,
     rottingLogMap,
     rottingLogNormal,
+    rottingLogRoughness,
     rottingLogAo,
     rockMap,
     rockNormal,
@@ -1995,6 +2051,7 @@ export function createProceduralTextures(
     spiderLegBandNormal,
     waspScaleMap,
     waspScaleNormal,
+    waspScaleRoughness,
     waspWingMap,
     waspWingAlpha,
     flyScaleMap,
